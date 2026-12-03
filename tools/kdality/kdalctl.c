@@ -312,7 +312,7 @@ static int run_version(void)
 	return ret;
 }
 
-static int run_device_cmd(int fd, int argc, char **argv)
+static int run_device_cmd(int argc, char **argv, int fd)
 {
 	if (strcmp(argv[1], "list") == 0)
 		return cmd_list(fd);
@@ -356,7 +356,7 @@ int kdalctl_run(int argc, char **argv)
 		return 1;
 	}
 
-	ret = run_device_cmd(fd, argc, argv);
+	ret = run_device_cmd(argc, argv, fd);
 	close(fd);
 	return ret;
 }
