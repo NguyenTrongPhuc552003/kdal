@@ -10,7 +10,7 @@ class Kdal < Formula
   homepage "https://github.com/NguyenTrongPhuc552003/kdal"
   url "https://github.com/NguyenTrongPhuc552003/kdal/archive/refs/tags/v0.2.0.tar.gz"
   sha256 ""  # Populated by release automation
-  license "GPL-3.0-or-later"
+  license "GPL-2.0-only"
   head "https://github.com/NguyenTrongPhuc552003/kdal.git", branch: "main"
 
   depends_on "cmake" => :build

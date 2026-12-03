@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * kdality - KDAL utility: runtime control CLI + language toolchain.
  */

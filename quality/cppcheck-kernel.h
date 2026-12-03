@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Kernel macros KDAL's C uses that cppcheck cannot expand without the
  * kernel's headers (it then skips the whole file as "unknownMacro").

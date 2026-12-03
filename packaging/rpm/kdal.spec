@@ -2,7 +2,7 @@ Name:           kdal
 Version: 0.2.0
 Release:        1%{?dist}
 Summary:        Kernel Device Abstraction Layer - compiler and toolchain
-License:        GPL-3.0-or-later
+License:        GPL-2.0-only
 URL:            https://github.com/NguyenTrongPhuc552003/kdal
 Source0:        %{name}-%{version}.tar.gz
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * KUnit tests for KDAL core lifecycle and power management.
  *

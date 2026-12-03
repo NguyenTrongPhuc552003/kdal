@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * Virtio accelerator transport hooks for the QEMU backend.
  *

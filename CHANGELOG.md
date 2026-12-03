@@ -5,7 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Licence: KDAL is GPL-2.0-only throughout. The repository said GPLv3,
+  the module declared `MODULE_LICENSE("GPL")` (version 2) and the
+  compiler's files said GPL-2.0-only; every C source now carries an SPDX
+  line, and `include/kdal/ioctl.h` is `GPL-2.0-only WITH
+  Linux-syscall-note`. Packaging metadata follows.
+
 ### Fixed
+
+- `kdality help`, `-h` and `--help` work without the module loaded, and
+  `kdality version` prints the version from `VERSION`.
 
 - `kdalup install` puts `KDAL_HOME`'s `bin` on the PATH it writes into the
   shell profile; it wrote `$HOME/.kdal/bin` whatever `KDAL_HOME` said.

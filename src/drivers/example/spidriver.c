@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * SPI example driver for the second KDAL peripheral milestone.
  *

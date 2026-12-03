@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * I2C example driver for the second KDAL peripheral milestone.
  *

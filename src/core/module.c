@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * KDAL module bootstrap for the first out-of-tree milestone.
  */

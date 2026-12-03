@@ -266,7 +266,14 @@ The container includes cmake, gcc, aarch64 cross-compiler, QEMU, cppcheck, shell
 
 ## License
 
-GPLv3 - see [LICENSE](LICENSE).
+GPL-2.0-only - see [LICENSE](LICENSE). Every C source carries its SPDX
+line; the userspace ABI header `include/kdal/ioctl.h` is
+`GPL-2.0-only WITH Linux-syscall-note`, as the kernel's own UAPI headers
+are, so programs that include it are not bound by the GPL. Until
+2026-12-03 the repository said GPLv3 while the module declared
+`MODULE_LICENSE("GPL")` (GPL version 2) and the compiler's files said
+GPL-2.0-only; a GPLv3 module cannot be loaded into the GPLv2 kernel
+consistently, so KDAL is GPL-2.0-only throughout.
 
 ## Contributing
 

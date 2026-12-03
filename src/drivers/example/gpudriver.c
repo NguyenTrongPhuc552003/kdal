@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * GPU accelerator driver for the KDAL accelerator phase.
  *

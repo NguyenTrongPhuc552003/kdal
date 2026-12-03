@@ -122,4 +122,4 @@ npm run package   # produces kdal-lang-x.y.z.vsix
 
 ## License
 
-GPL-3.0-or-later - see [LICENSE](https://github.com/NguyenTrongPhuc552003/kdal/blob/main/LICENSE).
+GPL-2.0-only - see [LICENSE](https://github.com/NguyenTrongPhuc552003/kdal/blob/main/LICENSE).

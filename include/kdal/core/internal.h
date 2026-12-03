@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * KDAL module-internal declarations: functions and objects defined in one
  * source file of kdal.ko and used from another (the core's start-up, the

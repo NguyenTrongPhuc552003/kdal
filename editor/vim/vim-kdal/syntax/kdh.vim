@@ -2,7 +2,7 @@
 " Language:    KDAL Device Header
 " Maintainer:  Trong Phuc Nguyen <trongphuc.ng552003@gmail.com>
 " URL:         https://github.com/NguyenTrongPhuc552003/kdal
-" License:     GPL-3.0-or-later
+" License:     GPL-2.0-only
 " Last Change: 2026-04-12
 
 if exists('b:current_syntax')
