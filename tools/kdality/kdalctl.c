@@ -290,6 +290,44 @@ static void usage(void)
 		"    -v          verbose\n");
 }
 
+static int is_help(const char *arg)
+{
+	return strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0 ||
+	       strcmp(arg, "help") == 0;
+}
+
+/* "version" works without the module: it then prints the tool's version */
+static int run_version(void)
+{
+	int fd, ret;
+
+	fd = open(KDAL_DEV_PATH, O_RDWR);
+	if (fd < 0) {
+		printf("kdality %s (kernel module not loaded)\n",
+		       KDAL_VERSION_STRING);
+		return 0;
+	}
+	ret = cmd_version(fd);
+	close(fd);
+	return ret;
+}
+
+static int run_device_cmd(int fd, int argc, char **argv)
+{
+	if (strcmp(argv[1], "list") == 0)
+		return cmd_list(fd);
+	if (strcmp(argv[1], "info") == 0 && argc >= 3)
+		return cmd_info(fd, argv[2]);
+	if (strcmp(argv[1], "power") == 0 && argc >= 4)
+		return cmd_power(fd, argv[2], argv[3]);
+	if (strcmp(argv[1], "read") == 0 && argc >= 4)
+		return cmd_read(fd, argv[2], argv[3]);
+	if (strcmp(argv[1], "write") == 0 && argc >= 4)
+		return cmd_write(fd, argv[2], argv[3]);
+	usage();
+	return 1;
+}
+
 int kdalctl_run(int argc, char **argv)
 {
 	int fd, ret;
@@ -300,25 +338,13 @@ int kdalctl_run(int argc, char **argv)
 	}
 
 	/* Help needs no device */
-	if (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0 ||
-	    strcmp(argv[1], "help") == 0) {
+	if (is_help(argv[1])) {
 		usage();
 		return 0;
 	}
 
-	/* Non-device commands */
-	if (strcmp(argv[1], "version") == 0 && argc == 2) {
-		/* Try to open device; if it fails, show tool version */
-		fd = open(KDAL_DEV_PATH, O_RDWR);
-		if (fd < 0) {
-			printf("kdality %s (kernel module not loaded)\n",
-			       KDAL_VERSION_STRING);
-			return 0;
-		}
-		ret = cmd_version(fd);
-		close(fd);
-		return ret;
-	}
+	if (strcmp(argv[1], "version") == 0 && argc == 2)
+		return run_version();
 
 	/* All other commands need the device open */
 	fd = open(KDAL_DEV_PATH, O_RDWR);
@@ -330,21 +356,7 @@ int kdalctl_run(int argc, char **argv)
 		return 1;
 	}
 
-	if (strcmp(argv[1], "list") == 0) {
-		ret = cmd_list(fd);
-	} else if (strcmp(argv[1], "info") == 0 && argc >= 3) {
-		ret = cmd_info(fd, argv[2]);
-	} else if (strcmp(argv[1], "power") == 0 && argc >= 4) {
-		ret = cmd_power(fd, argv[2], argv[3]);
-	} else if (strcmp(argv[1], "read") == 0 && argc >= 4) {
-		ret = cmd_read(fd, argv[2], argv[3]);
-	} else if (strcmp(argv[1], "write") == 0 && argc >= 4) {
-		ret = cmd_write(fd, argv[2], argv[3]);
-	} else {
-		usage();
-		ret = 1;
-	}
-
+	ret = run_device_cmd(fd, argc, argv);
 	close(fd);
 	return ret;
 }
