@@ -23,8 +23,16 @@ fi
 echo "[1/6] Building kdality..."
 cmake --build --preset "${PRESET}" --target kdality
 
-echo "[2/6] Checking kdality version..."
+echo "[2/6] Checking kdality version and help..."
 "${BUILD_DIR}/kdality" version >/dev/null
+# without the module (as on CI runners): the tool's own version, the
+# repository's VERSION, and help that needs no /dev/kdal
+"${BUILD_DIR}/kdality" version | grep -q "kdality $(cat "${REPO_ROOT}/VERSION")" ||
+	{ echo "kdality version is not $(cat "${REPO_ROOT}/VERSION")"; exit 1; }
+for h in -h --help help; do
+	"${BUILD_DIR}/kdality" "$h" >/dev/null 2>&1 ||
+		{ echo "kdality $h needs the module"; exit 1; }
+done
 
 # 3. Build compiler
 echo "[3/6] Building KDAL compiler..."

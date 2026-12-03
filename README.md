@@ -11,7 +11,7 @@ that lets developers write portable device drivers and accelerator backends
 - **Single control device** (`/dev/kdal`) with per-fd device selection
 - **4 example drivers** over the backends: UART, I2C, SPI, GPU (with accelerator ops)
 - **Pluggable backends**: QEMU ring-buffer, generic platform device, Device Tree
-- **6 ioctl commands**: GET_VERSION, GET_INFO, SET_POWER, LIST_DEVICES, POLL_EVENT, SELECT_DEV
+- **6 ioctl commands** defined: GET_VERSION, GET_INFO, SET_POWER, LIST_DEVICES, SELECT_DEV, and POLL_EVENT (defined, not yet dispatched by the character device)
 - **debugfs interface**: `/sys/kernel/debug/kdal/` for introspection
 - **Event system**: circular buffer with waitqueue-based notification
 - **Power management**: per-device power state transitions
@@ -26,7 +26,7 @@ that lets developers write portable device drivers and accelerator backends
 - **Standard library**: 7 device headers (UART, I2C, SPI, GPIO, GPU, NPU, common)
 - **Unified toolchain** (`kdality`): compile, init, lint, simulate, dt-gen, test-gen
 - **VS Code extension**: syntax highlighting + snippets for `.kdh`/`.kdc`
-- **8 CMake modules**: FindKDAL, Config, Targets, CompileKDC, Toolchain, Testing, Packaging
+- **CMake modules** (7 installed): FindKDAL, Config, Targets, CompileKDC, Toolchain, Testing, Packaging
 
 ## Quick Start
 
@@ -118,7 +118,7 @@ lang/               Language specification + design docs
 tools/kdality/      Unified CLI + compiler frontend (kdality)
 editor/vscode/      VS Code extension for .kdh/.kdc
 editor/vim/         Vim/Neovim plugin for .kdh/.kdc
-cmake/              8 CMake modules for build integration
+cmake/              CMake modules for build integration
 tests/kunit/        In-kernel tests (40 test cases, 6 suites)
 tests/userspace/    Userspace smoke test + benchmark
 tests/integration/  Multi-device integration suite
@@ -126,7 +126,7 @@ scripts/dev/        Development scripts (build, run, test)
 scripts/e2e/        End-to-end test suites
 scripts/ci/         CI/CD helper scripts
 scripts/installer/  SDK installer (kdalup)
-docs/               Architecture, API, language guide, porting, thesis
+docs/               release workflow, open findings, CI SDK, evidence (the guides are on the documentation site)
 examples/           Driver examples (.kdc, plain C, accel demos)
 build/              Variant-specific build trees and generated outputs
 ```
@@ -235,13 +235,14 @@ repository's own documents:
 | CIX P1: Orange Pi 6 Plus | Planned (thesis board, end of 2026) | `generic` (MMIO + DT) |
 | CIX P1: Radxa Orion O6 / O6N, Orange Pi 6 | Reference variants | `generic` (MMIO + DT) |
 
-The HAVEN thesis targets the CIX P1 SoC only. KDAL does not yet run inside a
-HAVEN partition: that needs a Linux guest under HAVEN, which is not started
-(HAVEN's current partitions are bare-metal test guests).
+The HAVEN thesis targets the CIX P1 SoC only. In QEMU, KDAL's module runs in
+Linux inside HAVEN's partition A: HAVEN's CI job "Linux in partition A"
+builds `kdal.ko` at the KDAL commit HAVEN pins and checks the device demand
+it prints.
 
 ## Testing Without Hardware
 
-KDAL v0.1.0 is **QEMU-validated only** - no real hardware is required.
+KDAL v0.2.0 is **QEMU-validated only** - no real hardware is required.
 
 ### QEMU workflow
 

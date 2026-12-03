@@ -32,6 +32,7 @@ target_compile_options(kdality PRIVATE -Wall -Wextra -pedantic -D_DEFAULT_SOURCE
 # machine's, not the user's (docs/release-workflow.md, run 3).
 option(KDALITY_SOURCE_STDLIB "kdality also looks in this source tree's lang/stdlib" ON)
 target_compile_definitions(kdality PRIVATE
+	KDAL_VERSION_STRING="${_KDAL_VER}"
 	KDALITY_STDLIB_INSTALL="${CMAKE_INSTALL_FULL_DATADIR}/kdal/stdlib")
 if(KDALITY_SOURCE_STDLIB)
 	target_compile_definitions(kdality PRIVATE

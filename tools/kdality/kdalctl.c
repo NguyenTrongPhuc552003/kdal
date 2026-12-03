@@ -67,6 +67,11 @@ struct kdal_ioctl_devname {
 
 #define KDAL_DEV_PATH "/dev/kdal"
 
+/* The repository's VERSION, passed in by CMake (CMakeLists.txt). */
+#ifndef KDAL_VERSION_STRING
+#define KDAL_VERSION_STRING "unknown"
+#endif
+
 static const char *class_name(unsigned int id)
 {
 	static const char *names[] = { "unspec", "uart", "i2c", "spi",
@@ -294,12 +299,20 @@ int kdalctl_run(int argc, char **argv)
 		return 1;
 	}
 
+	/* Help needs no device */
+	if (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0 ||
+	    strcmp(argv[1], "help") == 0) {
+		usage();
+		return 0;
+	}
+
 	/* Non-device commands */
 	if (strcmp(argv[1], "version") == 0 && argc == 2) {
 		/* Try to open device; if it fails, show tool version */
 		fd = open(KDAL_DEV_PATH, O_RDWR);
 		if (fd < 0) {
-			printf("kdality 0.1.0 (kernel module not loaded)\n");
+			printf("kdality %s (kernel module not loaded)\n",
+			       KDAL_VERSION_STRING);
 			return 0;
 		}
 		ret = cmd_version(fd);
