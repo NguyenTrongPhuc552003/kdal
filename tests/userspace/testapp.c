@@ -96,8 +96,9 @@ int main(int argc, char **argv)
 	memset(&ver, 0, sizeof(ver));
 	CHECK(ioctl(fd, KDAL_IOCTL_GET_VERSION, &ver) == 0,
 	      "GET_VERSION ioctl succeeds");
-	CHECK(ver.major == 0 && ver.minor == 1 && ver.patch == 0,
-	      "version = %u.%u.%u", ver.major, ver.minor, ver.patch);
+	/* the module's version: 0.2.x for this release line */
+	CHECK(ver.major == 0 && ver.minor == 2, "version = %u.%u.%u", ver.major,
+	      ver.minor, ver.patch);
 
 	/* 2. LIST_DEVICES */
 	list = calloc(1, sizeof(*list));

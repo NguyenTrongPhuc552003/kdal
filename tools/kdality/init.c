@@ -238,7 +238,7 @@ int kdality_init(int argc, char *const argv[])
 	printf("  # Edit %s.kdh to describe your hardware\n", name);
 	printf("  # Edit %s_driver.kdc to add driver logic\n", name);
 	printf("  make compile           # generate kernel C code\n");
-	printf("  make module KDIR=...   # build the .ko module\n");
+	printf("  make module KDIR=...   # build the .ko module (does not build yet: O7)\n");
 
 	return 0;
 }

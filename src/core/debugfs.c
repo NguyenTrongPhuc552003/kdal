@@ -3,9 +3,8 @@
  *
  * Creates /sys/kernel/debug/kdal/ with the following entries:
  *   devices   – one-line summary per registered device
- *   backends  – one-line summary per registered backend
- *   events    – running event log (most recent first)
  *   version   – KDAL version string
+ *   snapshot  – how many backends, drivers and devices are registered
  *   demand    – resource demand of every device that declares one, as JSON
  *               in the FF-A partition manifest vocabulary
  *
@@ -72,7 +71,7 @@ DEFINE_SHOW_ATTRIBUTE(snapshot);
 
 /* ── demand ─────────────────────────────────────────────────────── */
 
-#define KDAL_DEMAND_BUF	8192
+#define KDAL_DEMAND_BUF 8192
 
 static int demand_show(struct seq_file *s, void *v)
 {

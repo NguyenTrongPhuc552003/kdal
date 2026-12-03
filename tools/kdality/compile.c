@@ -33,7 +33,8 @@ static void compile_help(void)
 		"The compiler translates a KDAL driver (.kdc) into:\n"
 		"  <driver>.c            kernel C module source\n"
 		"  Makefile.kbuild       kbuild fragment (obj-m)\n"
-		"Then build with: make -f Makefile.kbuild KDIR=<kernel-dir>\n");
+		"Then build with: make -f Makefile.kbuild KDIR=<kernel-dir>\n"
+		"(the generated module does not build yet: docs/open-findings-20261121.md, O7)\n");
 }
 
 int kdality_compile(int argc, char *const argv[])
