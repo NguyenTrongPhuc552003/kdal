@@ -7,7 +7,7 @@ authors:
   - family-names: Nguyen
     given-names: Trong Phuc
 repository-code: https://github.com/NguyenTrongPhuc552003/kdal
-license: GPL-3.0-or-later
+license: GPL-2.0-only
 abstract: >-
   Kernel Device Abstraction Layer for portable embedded driver and accelerator
   development on Linux.

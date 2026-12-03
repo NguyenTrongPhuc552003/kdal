@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * NPU accelerator demo - userspace program that demonstrates how an NPU
  * device would be accessed through the KDAL abstraction.

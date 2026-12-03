@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * KDAL accelerator contract based on queues, buffers, and completion events.
  */

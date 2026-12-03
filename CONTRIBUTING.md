@@ -162,4 +162,7 @@ Rules:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under GPLv3.
+By contributing, you agree that your contributions will be licensed under
+GPL-2.0-only (see the README's License section). New C files start with
+`// SPDX-License-Identifier: GPL-2.0-only` (`.c`) or
+`/* SPDX-License-Identifier: GPL-2.0-only */` (`.h`).

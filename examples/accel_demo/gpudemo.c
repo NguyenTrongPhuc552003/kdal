@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * GPU accelerator demo - userspace program that exercises the KDAL
  * accelerator path through /dev/kdal ioctls.

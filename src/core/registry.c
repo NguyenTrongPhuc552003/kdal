@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * KDAL registry for backends, drivers, and devices.
  */

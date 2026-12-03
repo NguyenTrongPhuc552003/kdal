@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * Virtio I/O transport helpers for the QEMU backend.
  *

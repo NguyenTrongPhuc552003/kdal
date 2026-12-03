@@ -4,7 +4,7 @@
     "description": "Full IDE experience for KDAL device headers (.kdh) and driver files (.kdc) - syntax highlighting, lint, compile, simulate, and more.",
     "version": "0.2.0",
     "publisher": "phuctrong552003",
-    "license": "GPL-3.0-or-later",
+    "license": "GPL-2.0-only",
     "icon": "icons/kdal-icon.png",
     "engines": {
         "vscode": "^1.80.0"

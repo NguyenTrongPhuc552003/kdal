@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * Userspace smoke-test for the KDAL char device interface.
  *

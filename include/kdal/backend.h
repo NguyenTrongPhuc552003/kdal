@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * KDAL backend interface used by the core to abstract transports and platforms.
  */

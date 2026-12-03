@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * testgen.c - kdality test-gen subcommand.
  *

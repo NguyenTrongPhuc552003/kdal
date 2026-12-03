@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
  * dtgen.c - kdality dt-gen subcommand.
  *
