@@ -72,7 +72,7 @@ e2e_section "Debian Package - copyright (DEP-5)"
 # ══════════════════════════════════════════════════════════════════════
 
 assert_file_contains "$DEB_DIR/copyright" "Format:" "copyright has Format field"
-assert_file_contains "$DEB_DIR/copyright" "GPL-3.0" "copyright references GPL-3.0"
+assert_file_contains "$DEB_DIR/copyright" "GPL-2.0-only" "copyright references GPL-2.0-only"
 assert_file_contains "$DEB_DIR/copyright" "Upstream-Name: KDAL" "upstream name"
 
 # ══════════════════════════════════════════════════════════════════════

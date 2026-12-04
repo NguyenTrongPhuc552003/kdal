@@ -102,7 +102,7 @@ set(CPACK_DEBIAN_PACKAGE_SUGGESTS
 # ── RPM-specific settings ─────────────────────────────────────────────
 
 set(CPACK_RPM_PACKAGE_GROUP     "Development/Tools")
-set(CPACK_RPM_PACKAGE_LICENSE   "GPL-3.0-or-later")
+set(CPACK_RPM_PACKAGE_LICENSE   "GPL-2.0-only")
 set(CPACK_RPM_PACKAGE_REQUIRES  "glibc >= 2.17")
 set(CPACK_RPM_PACKAGE_SUMMARY   "${CPACK_PACKAGE_DESCRIPTION_SHORT}")
 set(CPACK_RPM_PACKAGE_URL       "https://github.com/NguyenTrongPhuc552003/kdal")
