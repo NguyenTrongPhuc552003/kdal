@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-only
 #
 # The first-project journey (docs/first-project-journey.md, rows J1 to J7):
 # a new user's first commands, in a fresh project made by `kdality init`.
