@@ -104,7 +104,14 @@ Where to work:
   not build as a module yet (it includes `<linux/kdal.h>` and calls a
   register API KDAL does not provide; `docs/open-findings-20261121.md`,
   F1 and F4). The language, `simulate`, `lint`, `test-gen` and `dt-gen`
-  work.
+  work. Three more limits, found on 2026-12-03 and parked with the freeze:
+  the compiler checks `ro`/`wo` only for registers declared in the file it
+  compiles, so for a driver and its imported header the check is
+  `kdality lint` (W003, W004); a `.kdh` with semantic errors (for example a
+  bitfield range written high to low) prints them but still lints "OK"
+  with exit 0, because `kdal_sema` returns 0 for a header; and
+  `kdality compile` does not parse the imported headers, so it exits 0
+  when one is broken. Read the messages, not only the exit status.
 
 ```
 include/kdal/       Public API headers (types, ioctl, driver, accel, backend)
