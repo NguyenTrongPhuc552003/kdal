@@ -190,7 +190,7 @@ static int generate_kunit(const struct kdc_info *info, const char *outdir)
 	}
 
 	/* Header */
-	fprintf(fp, "// SPDX-License-Identifier: GPL-2.0\n");
+	fprintf(fp, "// SPDX-License-Identifier: GPL-2.0-only\n");
 	fprintf(fp, "/*\n");
 	fprintf(fp, " * test_%s.c - KUnit tests for %s driver\n",
 		info->driver_name, info->driver_name);
