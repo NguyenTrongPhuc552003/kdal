@@ -122,7 +122,7 @@ e2e_section "Step 3: GitHub Actions workflows"
 WF_DIR="$E2E_ROOT/.github/workflows"
 
 # CI is ci.yml (every push) and weekly-deep.yml (the deep tier)
-for wf in ci.yml weekly-deep.yml; do
+for wf in ci.yml smoke.yml macos.yml weekly-deep.yml; do
 	assert_file_exists "$WF_DIR/$wf" "workflows/$wf"
 done
 
@@ -133,8 +133,10 @@ e2e_section "Step 4: ci.yml content validation"
 CI_YML="$WF_DIR/ci.yml"
 
 assert_file_contains "$CI_YML" "scripts/gate ci" "runs the quality gate"
-assert_file_contains "$CI_YML" "matrix" "uses a build matrix"
-assert_file_contains "$CI_YML" "scripts/ci/test.sh" "runs the smoke tests"
+assert_file_contains "$CI_YML" "uses: ./.github/workflows/smoke.yml" "runs the smoke tests (smoke.yml)"
+assert_file_contains "$WF_DIR/smoke.yml" "scripts/ci/test.sh" "smoke.yml runs scripts/ci/test.sh"
+assert_file_contains "$WF_DIR/macos.yml" "os: macos-latest" "macos.yml runs the smoke tests on macOS"
+assert_file_contains "$CI_YML" "name: ci ok" "has the one required check, ci ok"
 assert_file_contains "$CI_YML" "kunit-qemu.sh" "runs KUnit in QEMU"
 assert_file_contains "$CI_YML" "scripts/e2e/run_all.sh" "runs the e2e suites"
 
