@@ -1,0 +1,36 @@
+# Build the tools and the frozen compiler, run the smoke tests: one
+# definition for every operating system, called by ci.yml (Linux) and
+# macos.yml (macOS).
+name: smoke
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: smoke tests
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cmake ninja-build gcc device-tree-compiler
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja dtc
+      - name: Smoke tests
+        run: sh scripts/ci/test.sh
+      - name: Build examples
+        run: |
+          cc -std=c99 -Wall -o /tmp/gpudemo examples/accel_demo/gpudemo.c
+          cc -std=c99 -Wall -o /tmp/npudemo examples/accel_demo/npudemo.c

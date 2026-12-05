@@ -1,9 +1,14 @@
-# GitHub Actions. The kernel module and KUnit run on Linux; the userspace
-# tools and smoke tests also run on macOS.
+# GitHub Actions. The kernel module, KUnit, the end-to-end suites and the
+# tools' smoke tests run on Linux; "ci ok" is the check main requires. The
+# tools' smoke tests also run on macOS, after each push to main and daily
+# (macos.yml), not on pull requests (see below).
 name: ci
 
 on:
+  # branches are checked through their pull requests; a push to a branch
+  # would start a second, identical run beside the pull request's
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -30,29 +35,15 @@ jobs:
           KDAL_KDIR: ${{ steps.kernel.outputs.kdir }}
         run: scripts/gate ci
 
+  # macOS is not here: GitHub's hosted macOS arm64 runners often never take
+  # the job ("not acquired by Runner of type hosted even after multiple
+  # attempts", with a capacity notice), and the cancel blocked merges. The
+  # steps have one definition (smoke.yml) for both operating systems.
   build-and-smoke:
-    name: build tools and the frozen compiler, smoke tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install build tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends cmake ninja-build gcc device-tree-compiler
-      - name: Install build tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja dtc
-      - name: Smoke tests
-        run: sh scripts/ci/test.sh
-      - name: Build examples
-        run: |
-          cc -std=c99 -Wall -o /tmp/gpudemo examples/accel_demo/gpudemo.c
-          cc -std=c99 -Wall -o /tmp/npudemo examples/accel_demo/npudemo.c
+    name: build tools and the frozen compiler, smoke tests (ubuntu-latest)
+    uses: ./.github/workflows/smoke.yml
+    with:
+      os: ubuntu-latest
 
   e2e:
     # docs/first-project-journey.md, row J8: every suite, failing on a FAIL
@@ -87,3 +78,24 @@ jobs:
       - name: Show the console log on failure
         if: failure()
         run: tail -150 build/kunit/console.log || true
+
+  # The one check main's ruleset requires: every job above passed (a new
+  # job is required by being listed in needs, not in the ruleset; the
+  # ruleset's own list had left out the end-to-end suites, which then
+  # failed on main for a day after #61).
+  ci-ok:
+    name: ci ok
+    needs: [quality-gate, build-and-smoke, e2e, kunit]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          bad = {j: n["result"] for j, n in json.loads(os.environ["RESULTS"]).items() if n["result"] != "success"}
+          for j, r in sorted(bad.items()):
+              print(f"{j}: {r}")
+          sys.exit(1 if bad else 0)
+          PY

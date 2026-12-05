@@ -1,0 +1,23 @@
+# The tools and the frozen compiler on macOS: after each push to main,
+# daily, and on request. Not on pull requests: GitHub's hosted macOS arm64
+# runners often never take the job ("not acquired by Runner of type hosted
+# even after multiple attempts"), and a check that cannot run must not
+# block a merge. A failure here is a real macOS regression; a cancel with
+# that message is GitHub's capacity, and the next run tries again.
+name: macos
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "53 3 * * *" # daily, 03:53 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    uses: ./.github/workflows/smoke.yml
+    with:
+      os: macos-latest
