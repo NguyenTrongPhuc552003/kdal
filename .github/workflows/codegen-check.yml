@@ -25,7 +25,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build kdality
         run: |
-          sudo apt-get install -y -qq --no-install-recommends cmake ninja-build gcc
+          scripts/ci/apt-install.sh cmake ninja-build gcc
           cmake --preset release && cmake --build --preset release
       - name: kdality compile, then Kbuild, for every example
         run: scripts/ci/codegen-check.sh build/release/kdality "${{ steps.kernel.outputs.kdir }}" build/codegen
