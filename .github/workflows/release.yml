@@ -44,8 +44,7 @@ jobs:
           exit $fail
       - name: Build the tools and run the CI tests
         run: |
-          sudo apt-get -o Acquire::Retries=5 update -qq
-          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends cmake ninja-build gcc
+          scripts/ci/apt-install.sh cmake ninja-build gcc
           cmake --preset ci-release
           cmake --build --preset ci-release --target kdalc kdality
           sh scripts/ci/test.sh
@@ -71,8 +70,7 @@ jobs:
       - name: Cross compiler
         if: matrix.pkg
         run: |
-          sudo apt-get -o Acquire::Retries=5 update -qq
-          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends ${{ matrix.pkg }}
+          scripts/ci/apt-install.sh ${{ matrix.pkg }}
       - name: Build and stage the SDK
         env:
           CC: ${{ matrix.cc }}
@@ -109,8 +107,7 @@ jobs:
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/release/tar-clean.py "out/kdal-v$VERSION.tar.gz" src.tar
       - name: deb
         run: |
-          sudo apt-get -o Acquire::Retries=5 update -qq
-          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends build-essential debhelper cmake
+          scripts/ci/apt-install.sh build-essential debhelper cmake
           cp -r packaging/debian .
           [ "$(cat debian/source/format)" = "3.0 (quilt)" ] || { echo "FAIL: debian/source/format"; exit 1; }
           dpkg-buildpackage -us -uc -b -d
