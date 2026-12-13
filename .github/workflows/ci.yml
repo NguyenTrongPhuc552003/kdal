@@ -29,7 +29,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: The gate's tools (haven's action at the engine pin)
-        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@4d26a363d5e9779fc7bd2424982e6d99d6bf9a12
+        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@e1aef811633fad2a87c87f083e3e03c6682466aa
       - name: Quality gate (whole tree)
         env:
           KDAL_KDIR: ${{ steps.kernel.outputs.kdir }}
