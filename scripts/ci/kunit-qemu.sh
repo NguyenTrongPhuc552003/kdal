@@ -11,8 +11,10 @@
 #
 # Needs clang, ld.lld, GNU make 4+, python3, dtc and qemu-system-aarch64.
 # The guest device tree gets one "kdal,device" node over QEMU's PL061 GPIO
-# (MMIO 0x9030000, SPI 7 = INTID 39), so the run also checks the resource
-# demand KDAL reports for it (debugfs "demand", FF-A vocabulary).
+# (MMIO 0x9030000, SPI 7 = INTID 39) and test nodes with several reg
+# entries, interrupts and IOMMUs, some disabled, so the run also checks the
+# resource demand KDAL reports for every enabled node (debugfs "demand",
+# FF-A vocabulary; docs/open-findings-20261217.md, E1 to E8).
 # Exit 0 only if every expected suite ran and no case failed.
 set -euo pipefail
 
@@ -48,6 +50,48 @@ node = """
 		reg = <0x00 0x9030000 0x00 0x1000>;
 		interrupts = <0x00 0x07 0x04>;
 	};
+
+	kdal-multi@c100000 {
+		compatible = "kdal,test";
+		reg = <0x00 0xc100000 0x00 0x1000>, <0x00 0xc110000 0x00 0x2000>;
+		interrupts = <0x00 100 0x04>, <0x00 101 0x04>, <0x00 102 0x04>,
+			     <0x00 103 0x04>, <0x00 104 0x04>, <0x00 105 0x04>;
+		iommus = <0x9001 8>, <0x9001 9>, <0x9002 5>;
+	};
+
+	kdal-iommu@c120000 {
+		compatible = "kdal,test-iommu";
+		reg = <0x00 0xc120000 0x00 0x1000>;
+		#iommu-cells = <1>;
+		phandle = <0x9001>;
+	};
+
+	kdal-iommu@c130000 {
+		compatible = "kdal,test-iommu";
+		reg = <0x00 0xc130000 0x00 0x1000>;
+		#iommu-cells = <1>;
+		phandle = <0x9002>;
+	};
+
+	kdal-off@c140000 {
+		compatible = "kdal,test";
+		status = "disabled";
+		reg = <0x00 0xc140000 0x00 0x1000>;
+		interrupts = <0x00 106 0x04>;
+	};
+
+	kdal-offbus {
+		compatible = "simple-bus";
+		status = "disabled";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		child@c150000 {
+			compatible = "kdal,test";
+			reg = <0x00 0xc150000 0x00 0x1000>;
+		};
+	};
 """
 open(p, "w").write(s[:-2] + node + "};\n")
 PY
@@ -82,16 +126,54 @@ python3 "$ROOT/scripts/ci/demand-extract.py" "$OUT/console.log" "$OUT/demand.jso
 if python3 - "$OUT/demand.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-regs = [r for r in d["device-regions"] if r["description"].startswith("kdal-gpio")]
-assert regs, d
-r = regs[0]
-assert r["base-address"] == "0x9030000" and r["pages-count"] == 1, r
-assert r["interrupts"] == [{"id": 39}], r
-print("demand: kdal-gpio@9030000 reports MMIO 0x9030000 (1 page) and INTID 39")
+assert d["format"] == "kdal-demand/2", d["format"]
+regs = d["device-regions"]
+def one(desc, region=0):
+    got = [r for r in regs if r["description"] == desc and r.get("region", 0) == region]
+    assert len(got) == 1, (desc, region, got)
+    return got[0]
+def mmio(r, base, pages):
+    assert r["base-address"] == base and r["pages-count"] == pages, r
+def irqs(r, ids):
+    assert [i["id"] for i in r.get("interrupts", [])] == ids, r
+# E1
+for desc, base, intid in (("pl011@9000000", "0x9000000", 33), ("pl031@9010000", "0x9010000", 34),
+                          ("pl061@9030000", "0x9030000", 39), ("kdal-gpio@9030000", "0x9030000", 39)):
+    r = one(desc); mmio(r, base, 1); irqs(r, [intid])
+# E2
+r = one("intc@8000000"); mmio(r, "0x8000000", 16); irqs(r, [])
+mmio(one("intc@8000000", 1), "0x8010000", 16)
+mmio(one("flash@0"), "0x0", 16384); mmio(one("flash@0", 1), "0x4000000", 16384)
+r = one("pcie@10000000"); mmio(r, "0x4010000000", 65536); irqs(r, [])
+# E3
+r = one("timer"); assert r["pages-count"] == 0 and "base-address" not in r, r; irqs(r, [29, 30, 27, 26])
+irqs(one("pmu"), [23])
+# E4
+virtio = [r for r in regs if r["description"].startswith("virtio_mmio@")]
+assert len(virtio) == 32, len(virtio)
+assert sorted(r["interrupts"][0]["id"] for r in virtio) == list(range(48, 80)), virtio
+mmio(one("virtio_mmio@a003e00"), "0xa003000", 1)
+# E5
+names = {r["description"] for r in regs}
+gone = {"memory@40000000", "cpu@0", "cpu@1", "psci", "chosen", "platform-bus@c000000", "gpio-keys",
+        "apb-pclk", "kdal-off@c140000", "child@c150000"}
+assert not names & gone, names & gone
+# E6
+r = one("kdal-multi@c100000"); mmio(r, "0xc100000", 1); irqs(r, list(range(132, 138)))
+assert r["smmu-id"] == 0 and r["stream-ids"] == [8, 9] and r["smmu-node"] == "/kdal-iommu@c120000", r
+mmio(one("kdal-multi@c100000", 1), "0xc110000", 2)
+r = one("kdal-multi@c100000", 2)
+assert r["pages-count"] == 0 and r["smmu-id"] == 1 and r["stream-ids"] == [5], r
+print(f"demand: E1 to E6 hold ({len(regs)} regions)")
 PY
 then :; else echo "demand: FAIL ($OUT/demand.json)"; fail=1; fi
 grep -E "not ok [0-9]+ test_" "$OUT/console.log" || true
 grep -E "Oops|BUG:|KDAL-CI:" "$OUT/console.log" || true
+# a report cut by the init program's buffer or by a kernel log record (KD-06)
+if grep -q "KDAL-CI: demand" "$OUT/console.log"; then
+	echo "demand: FAIL (truncated report or line)"
+	fail=1
+fi
 # a kernel Oops, BUG, warning (it prints a call trace) or panic fails the
 # job, even after the KUnit totals (KD-08)
 if grep -qE "Oops|BUG:|Call trace:|Kernel panic" "$OUT/console.log"; then

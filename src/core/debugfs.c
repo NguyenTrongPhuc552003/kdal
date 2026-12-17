@@ -6,8 +6,9 @@
  *   devices   – one-line summary per registered device
  *   version   – KDAL version string
  *   snapshot  – how many backends, drivers and devices are registered
- *   demand    – resource demand of every device that declares one, as JSON
- *               in the FF-A partition manifest vocabulary
+ *   demand    – resource demand of every registered device that declares
+ *               one and of every enabled device-tree node, as JSON in the
+ *               FF-A partition manifest vocabulary
  *
  * The files are read-only and safe to cat at any time.
  */
@@ -15,6 +16,7 @@
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
+#include <linux/mm.h>
 #include <linux/string.h>
 
 #include <kdal/core/kdal.h>
@@ -72,18 +74,32 @@ DEFINE_SHOW_ATTRIBUTE(snapshot);
 
 /* ── demand ─────────────────────────────────────────────────────── */
 
-#define KDAL_DEMAND_BUF 8192
-
+/*
+ * The report's length is measured first and the buffer sized from it, so
+ * it is never cut (KD-06). A device registered between the two calls can
+ * make it longer: measure again, a few times at most.
+ */
 static int demand_show(struct seq_file *s, void *v)
 {
-	char *buf = kmalloc(KDAL_DEMAND_BUF, GFP_KERNEL);
+	size_t len = 0, n;
+	char *buf = NULL;
+	int tries;
 
-	if (!buf)
-		return -ENOMEM;
-	kdal_demand_format(buf, KDAL_DEMAND_BUF);
-	seq_puts(s, buf);
-	kfree(buf);
-	return 0;
+	for (tries = 0; tries < 4; tries++) {
+		n = kdal_demand_format(buf, len);
+		if (buf && n < len) {
+			seq_write(s, buf, n);
+			kvfree(buf);
+			return 0;
+		}
+		kvfree(buf);
+		len = n + 1 + 1024;
+		buf = kvmalloc(len, GFP_KERNEL);
+		if (!buf)
+			return -ENOMEM;
+	}
+	kvfree(buf);
+	return -EAGAIN;
 }
 DEFINE_SHOW_ATTRIBUTE(demand);
 
