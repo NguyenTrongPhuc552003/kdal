@@ -94,6 +94,8 @@ static void report(long kmsg, const char *s, long n)
 
 	for (long i = 0; tag[i]; i++)
 		rec[k++] = tag[i];
+	if (k + n + 1 > (long)sizeof(rec))
+		say("KDAL-CI: demand line too long\n");
 	for (long i = 0; i < n && k < (long)sizeof(rec) - 1; i++)
 		rec[k++] = s[i];
 	rec[k++] = '\n';
@@ -102,7 +104,8 @@ static void report(long kmsg, const char *s, long n)
 
 static void print_demand(void)
 {
-	static char buf[8192];
+	/* the report is sized by debugfs; this program reads up to 64 KiB */
+	static char buf[65536];
 	long fd, kmsg, n, len, start, i;
 
 	if (sys5(NR_MOUNT, (long)"debugfs", (long)"/d", (long)"debugfs", 0, 0) != 0) {
@@ -125,6 +128,8 @@ static void print_demand(void)
 	while (len < (long)sizeof(buf) &&
 	       (n = sys3(NR_READ, fd, (long)(buf + len), sizeof(buf) - len)) > 0)
 		len += n;
+	if (len == (long)sizeof(buf))
+		say("KDAL-CI: demand truncated\n");
 	for (start = 0, i = 0; i < len; i++) {
 		if (buf[i] == '\n') {
 			report(kmsg, buf + start, i - start);

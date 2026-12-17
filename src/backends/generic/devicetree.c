@@ -22,7 +22,6 @@
 
 #ifdef CONFIG_OF
 #include <linux/of_address.h>
-#include <linux/of_irq.h>
 #endif
 
 #include <kdal/core/kdal.h>
@@ -44,74 +43,12 @@ struct platdev_priv {
 struct kdal_dt_entry {
 	struct kdal_device dev;
 	struct platdev_priv priv;
-	struct kdal_demand demand;
 	char name[32];
 	struct list_head node;
 };
 
 static LIST_HEAD(dt_device_list);
 static DEFINE_MUTEX(dt_lock);
-
-#ifdef CONFIG_OF
-/*
- * Record what the node asks of the platform, in hardware terms: the MMIO
- * range from "reg", GIC INTIDs from "interrupts" (GIC binding: cell 0 is
- * 0 for an SPI, 1 for a PPI; cell 1 is the number), SMMU StreamIDs from
- * "iommus". This is the demand a hypervisor grant must cover.
- */
-/*
- * The GIC INTID of one parsed interrupt, or -1 when its parent is not an
- * Arm GIC or its type is unknown (KD-04). GIC bindings: type 0 SPI
- * (INTID 32 + n), 1 PPI (16 + n), 2 extended SPI (4096 + n), 3 extended
- * PPI (1056 + n).
- */
-static int kdal_dt_gic_intid(const struct of_phandle_args *args)
-{
-	static const unsigned int base[] = { 32, 16, 4096, 1056 };
-
-	if (!args->np || args->args_count < 2 ||
-	    !(of_device_is_compatible(args->np, "arm,gic-v3") ||
-	      of_device_is_compatible(args->np, "arm,gic-400") ||
-	      of_device_is_compatible(args->np, "arm,cortex-a15-gic")))
-		return -1;
-	if (args->args[0] >= ARRAY_SIZE(base))
-		return -1;
-	return base[args->args[0]] + args->args[1];
-}
-
-static void kdal_dt_demand(struct device_node *np, const struct resource *res,
-			   struct kdal_demand *d)
-{
-	struct of_phandle_args args;
-	int i;
-
-	d->base = res->start;
-	d->size = resource_size(res);
-	d->attributes = 0x3;	/* FF-A read | write */
-
-	for (i = 0; d->nr_irqs < KDAL_DEMAND_MAX_IRQS; i++) {
-		int intid;
-
-		if (of_irq_parse_one(np, i, &args))
-			break;
-		intid = kdal_dt_gic_intid(&args);
-		of_node_put(args.np);
-		if (intid < 0) {
-			pr_warn("kdal: DT node %pOFn - interrupt %d is not a GIC SPI or PPI, left out of the demand\n",
-				np, i);
-			continue;
-		}
-		d->irqs[d->nr_irqs++] = intid;
-	}
-	for (i = 0; i < KDAL_DEMAND_MAX_STREAMS; i++) {
-		if (of_parse_phandle_with_args(np, "iommus", "#iommu-cells", i, &args))
-			break;
-		if (args.args_count >= 1)
-			d->streams[d->nr_streams++] = args.args[0];
-		of_node_put(args.np);
-	}
-}
-#endif
 
 /*
  * kdal_devicetree_scan() - scan the DT for KDAL-compatible nodes.
@@ -165,8 +102,7 @@ int kdal_devicetree_scan(void)
 		entry->dev.power_state = KDAL_POWER_OFF;
 		entry->dev.priv = &entry->priv;
 		entry->dev.backend = kdal_find_backend("generic-platdev");
-		kdal_dt_demand(np, &res, &entry->demand);
-		entry->dev.demand = &entry->demand;
+		/* its demand is reported with every other node's (src/core/demand.c) */
 
 		ret = kdal_register_device(&entry->dev);
 		if (ret) {

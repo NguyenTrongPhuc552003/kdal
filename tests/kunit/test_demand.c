@@ -4,6 +4,7 @@
  */
 
 #include <kunit/test.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 
@@ -31,12 +32,15 @@ static struct kdal_device dev_none = {
 	.name = "demand-none", .class_id = KDAL_DEV_CLASS_UNSPEC,
 };
 
+/* the whole report, in a buffer sized from its measured length */
 static char *format(struct kunit *test)
 {
-	char *buf = kunit_kzalloc(test, 4096, GFP_KERNEL);
+	size_t n = kdal_demand_format(NULL, 0);
+	char *buf = kunit_kzalloc(test, n + 1, GFP_KERNEL);
 
 	KUNIT_ASSERT_NOT_NULL(test, buf);
-	kdal_demand_format(buf, 4096);
+	KUNIT_EXPECT_EQ(test, kdal_demand_format(buf, n + 1), n);
+	KUNIT_EXPECT_EQ(test, strlen(buf), n);
 	return buf;
 }
 
@@ -49,7 +53,7 @@ static void test_demand_regions(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, kdal_register_device(&dev_none), 0);
 	out = format(test);
 
-	KUNIT_EXPECT_NOT_NULL(test, strstr(out, "\"format\": \"kdal-demand/1\""));
+	KUNIT_EXPECT_NOT_NULL(test, strstr(out, "\"format\": \"kdal-demand/2\""));
 	KUNIT_EXPECT_NOT_NULL(test, strstr(out,
 		"{\"description\": \"demand-gpio\", \"base-address\": \"0x9030000\", "
 		"\"pages-count\": 1, \"attributes\": \"0x3\", \"interrupts\": [{\"id\": 39}]}"));
@@ -64,20 +68,37 @@ static void test_demand_regions(struct kunit *test)
 	kdal_unregister_device(&dev_gpio);
 }
 
+/* a short buffer is filled and terminated, and the whole length returned */
 static void test_demand_small_buffer(struct kunit *test)
 {
 	char buf[16];
-	size_t n;
+	size_t n, whole;
 
+	whole = kdal_demand_format(NULL, 0);
 	n = kdal_demand_format(buf, sizeof(buf));
-	KUNIT_EXPECT_LT(test, n, sizeof(buf));
-	KUNIT_EXPECT_EQ(test, buf[n], '\0');
-	KUNIT_EXPECT_EQ(test, kdal_demand_format(NULL, 10), (size_t)0);
+	KUNIT_EXPECT_EQ(test, n, whole);
+	KUNIT_EXPECT_GE(test, n, sizeof(buf));
+	KUNIT_EXPECT_EQ(test, strlen(buf), sizeof(buf) - 1);
+	KUNIT_EXPECT_EQ(test, kdal_demand_format(NULL, 10), whole);
+}
+
+/* no RAM and no CPU node is ever reported as a device's demand */
+static void test_demand_dt_excludes(struct kunit *test)
+{
+	char *out;
+
+	if (!IS_ENABLED(CONFIG_OF) || !of_have_populated_dt())
+		kunit_skip(test, "no device tree");
+	out = format(test);
+	KUNIT_EXPECT_NULL(test, strstr(out, "\"node\": \"/memory"));
+	KUNIT_EXPECT_NULL(test, strstr(out, "\"node\": \"/cpus"));
+	KUNIT_EXPECT_NULL(test, strstr(out, "\"node\": \"/reserved-memory"));
 }
 
 static struct kunit_case kdal_demand_cases[] = {
 	KUNIT_CASE(test_demand_regions),
 	KUNIT_CASE(test_demand_small_buffer),
+	KUNIT_CASE(test_demand_dt_excludes),
 	{}
 };
 
