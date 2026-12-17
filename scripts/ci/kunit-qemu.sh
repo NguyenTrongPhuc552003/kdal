@@ -92,6 +92,12 @@ PY
 then :; else echo "demand: FAIL ($OUT/demand.json)"; fail=1; fi
 grep -E "not ok [0-9]+ test_" "$OUT/console.log" || true
 grep -E "Oops|BUG:|KDAL-CI:" "$OUT/console.log" || true
+# a kernel Oops, BUG, warning (it prints a call trace) or panic fails the
+# job, even after the KUnit totals (KD-08)
+if grep -qE "Oops|BUG:|Call trace:|Kernel panic" "$OUT/console.log"; then
+	echo "kernel: FAIL (Oops, BUG, call trace or panic in $OUT/console.log)"
+	fail=1
+fi
 {
 	echo "kernel: $(set +o pipefail; strings "$IMAGE" 2>/dev/null | grep -m1 '^Linux version')"
 	for s in $SUITES; do

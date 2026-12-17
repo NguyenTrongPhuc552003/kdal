@@ -59,6 +59,26 @@ static DEFINE_MUTEX(dt_lock);
  * 0 for an SPI, 1 for a PPI; cell 1 is the number), SMMU StreamIDs from
  * "iommus". This is the demand a hypervisor grant must cover.
  */
+/*
+ * The GIC INTID of one parsed interrupt, or -1 when its parent is not an
+ * Arm GIC or its type is unknown (KD-04). GIC bindings: type 0 SPI
+ * (INTID 32 + n), 1 PPI (16 + n), 2 extended SPI (4096 + n), 3 extended
+ * PPI (1056 + n).
+ */
+static int kdal_dt_gic_intid(const struct of_phandle_args *args)
+{
+	static const unsigned int base[] = { 32, 16, 4096, 1056 };
+
+	if (!args->np || args->args_count < 2 ||
+	    !(of_device_is_compatible(args->np, "arm,gic-v3") ||
+	      of_device_is_compatible(args->np, "arm,gic-400") ||
+	      of_device_is_compatible(args->np, "arm,cortex-a15-gic")))
+		return -1;
+	if (args->args[0] >= ARRAY_SIZE(base))
+		return -1;
+	return base[args->args[0]] + args->args[1];
+}
+
 static void kdal_dt_demand(struct device_node *np, const struct resource *res,
 			   struct kdal_demand *d)
 {
@@ -69,13 +89,19 @@ static void kdal_dt_demand(struct device_node *np, const struct resource *res,
 	d->size = resource_size(res);
 	d->attributes = 0x3;	/* FF-A read | write */
 
-	for (i = 0; i < KDAL_DEMAND_MAX_IRQS; i++) {
+	for (i = 0; d->nr_irqs < KDAL_DEMAND_MAX_IRQS; i++) {
+		int intid;
+
 		if (of_irq_parse_one(np, i, &args))
 			break;
-		if (args.args_count < 2)
-			continue;
-		d->irqs[d->nr_irqs++] = args.args[1] + (args.args[0] == 0 ? 32 : 16);
+		intid = kdal_dt_gic_intid(&args);
 		of_node_put(args.np);
+		if (intid < 0) {
+			pr_warn("kdal: DT node %pOFn - interrupt %d is not a GIC SPI or PPI, left out of the demand\n",
+				np, i);
+			continue;
+		}
+		d->irqs[d->nr_irqs++] = intid;
 	}
 	for (i = 0; i < KDAL_DEMAND_MAX_STREAMS; i++) {
 		if (of_parse_phandle_with_args(np, "iommus", "#iommu-cells", i, &args))
@@ -104,6 +130,10 @@ int kdal_devicetree_scan(void)
 		const char *node_name;
 		int ret;
 
+		/* status = "disabled": not this partition's device (KD-05) */
+		if (!of_device_is_available(np))
+			continue;
+
 		ret = of_address_to_resource(np, 0, &res);
 		if (ret) {
 			pr_warn("kdal: DT node %pOFn - cannot read reg property (%d)\n",
@@ -114,6 +144,8 @@ int kdal_devicetree_scan(void)
 		entry = kzalloc(sizeof(*entry), GFP_KERNEL);
 		if (!entry) {
 			of_node_put(np);
+			/* undo the nodes already registered (KD-10) */
+			kdal_devicetree_cleanup();
 			return -ENOMEM;
 		}
 

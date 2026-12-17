@@ -142,8 +142,9 @@ static unsigned long long reg_size(const kdal_device_node_t *dev)
 	return size;
 }
 
-/* The compatible string: the .kdh's, without the lexer's quotes, or
- * "kdal,<name>". */
+/* The specific compatible string: the .kdh's, without the lexer's quotes,
+ * or "kdal,<name>". The overlay lists it before "kdal,device", the string
+ * kdal.ko scans for (KD-03). */
 static void compatible_of(const kdal_device_node_t *dev, char *out, size_t size)
 {
 	const char *c = dev->compatible;
@@ -213,7 +214,8 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	(void)fprintf(fp, "        target-path = \"/\";\n");
 	(void)fprintf(fp, "        __overlay__ {\n");
 	(void)fprintf(fp, "            %s@%lx {\n", dev->name, base_addr);
-	(void)fprintf(fp, "                compatible = \"%s\";\n", compatible);
+	(void)fprintf(fp, "                compatible = \"%s\", \"kdal,device\";\n",
+		      compatible);
 	(void)fprintf(fp, "                reg = <0x0 0x%lx 0x0 0x%llx>;\n",
 		      base_addr, reg_size(dev));
 
@@ -267,10 +269,11 @@ static void dtgen_help(void)
 		"Options:\n"
 		"  -o <dir>           output directory (default: .)\n"
 		"  --base-addr <hex>  base MMIO address (default: 0x10000000)\n"
-		"  --irq <num>        interrupt number (default: none)\n"
+		"  --irq <num>        GIC SPI number, INTID minus 32, 0 to 987\n"
+		"                     (default: none)\n"
 		"  -h, --help         show this help\n\n"
 		"Example:\n"
-		"  kdality dt-gen myled.kdh -o dtbs/ --base-addr 0x40010000 --irq 32\n\n"
+		"  kdality dt-gen myled.kdh -o dtbs/ --base-addr 0x40010000 --irq 7\n\n"
 		"Output:\n"
 		"  dtbs/myled.dtso    Device Tree Source overlay\n\n"
 		"Compile the overlay:\n"
@@ -318,10 +321,12 @@ static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 				return -1;
 			}
 			unsigned long irq;
-			if (parse_number(argv[argi++], 10, &irq, INT_MAX)) {
+			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32 to
+			 * 1019, so the SPI number is 0 to 987 (KD-12) */
+			if (parse_number(argv[argi++], 10, &irq, 987)) {
 				(void)fprintf(
 					stderr,
-					"dt-gen: invalid value for '--irq'\n");
+					"dt-gen: invalid value for '--irq' (SPI number, 0 to 987)\n");
 				return -1;
 			}
 			o->irq = (int)irq;
@@ -340,7 +345,7 @@ static void print_summary(const kdal_device_node_t *dev,
 
 	compatible_of(dev, compatible, sizeof(compatible));
 	printf("Generated %s\n", path);
-	printf("  compatible: %s\n", compatible);
+	printf("  compatible: %s, kdal,device\n", compatible);
 	printf("  base addr:  0x%lx\n", o->base_addr);
 	printf("  reg size:   0x%llx\n", reg_size(dev));
 	if (o->irq >= 0)

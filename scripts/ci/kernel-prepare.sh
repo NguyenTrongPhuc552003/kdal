@@ -25,10 +25,10 @@ mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
 cd "$WORK"
 
-MIRROR=https://codeberg.org/NguyenTrongPhuc552003/kdal/releases/download/$TAG
 for f in SHA256SUMS Image.gz config Module.symvers kernel.release; do
-	# GitHub first; the Codeberg copy of the release if it is not there yet
-	[ -s "$f" ] || curl -fsSL -o "$f" "$BASE/$f" || curl -fsSL -o "$f" "$MIRROR/$f"
+	# the pinned SDK's files when the kernel-tree action pulled them; else
+	# the GitHub release (the Codeberg copy no longer exists, XC-10)
+	[ -s "$f" ] || curl -fsSL -o "$f" "$BASE/$f"
 done
 sha256sum -c SHA256SUMS
 
