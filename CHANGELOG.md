@@ -5,7 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `kdal-dkms` (deb, `Architecture: all`): the kdal.ko source for DKMS, so
+  the module can be built on a board against its own kernel
+  (`docs/open-findings-20261217-packaging.md`).
+
 ### Changed
+
+- The demand report covers every enabled device-tree node, every `reg`
+  entry, every GIC interrupt and every StreamID, and is never cut; its
+  format is `kdal-demand/2` (`docs/open-findings-20261217.md`).
 
 - Licence: KDAL is GPL-2.0-only throughout. The repository said GPLv3,
   the module declared `MODULE_LICENSE("GPL")` (version 2) and the

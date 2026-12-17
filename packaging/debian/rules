@@ -8,8 +8,10 @@
 
 export DH_VERBOSE = 1
 
+include /usr/share/dpkg/pkg-info.mk
+
 %:
-	dh $@
+	dh $@ --with dkms
 
 override_dh_auto_clean:
 	dh_auto_clean --buildsystem=cmake
@@ -25,6 +27,13 @@ override_dh_auto_build:
 override_dh_auto_install:
 	dh_auto_install --buildsystem=cmake
 
-# Split headers into kdal-dev
+# Split headers into kdal-dev; kdal-dkms gets the module's source tree
+# (scripts/release/dkms-tree.sh) and dh_dkms its dkms.conf (kdal-dkms.dkms)
 override_dh_install:
 	dh_install
+	if dh_listpackages | grep -qx kdal-dkms; then \
+		scripts/release/dkms-tree.sh debian/kdal-dkms/usr/src/kdal-$(DEB_VERSION_UPSTREAM); \
+	fi
+
+override_dh_dkms:
+	dh_dkms -V $(DEB_VERSION_UPSTREAM)

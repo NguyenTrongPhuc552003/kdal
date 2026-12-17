@@ -96,11 +96,26 @@ jobs:
           git -C ../linux fetch -q --depth 1 https://github.com/torvalds/linux ffc253263a1375a65fa6c9f62a893e9767fbebfa
           git -C ../linux checkout -q FETCH_HEAD
           make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig modules_prepare >/dev/null
-      - name: Build kdal.ko
+      # from the tree kdal-dkms installs, so a file it leaves out fails here
+      # (docs/open-findings-20261217-packaging.md, P5)
+      - name: Build kdal.ko from the DKMS tree
         run: |
+          scripts/release/dkms-tree.sh ../dkms-tree
           make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            M="$PWD" KBUILD_MODPOST_WARN=1 -j"$(nproc)" modules
-          test -f kdal.ko
+            M="$(cd ../dkms-tree && pwd)" KBUILD_MODPOST_WARN=1 -j"$(nproc)" modules
+          test -f ../dkms-tree/kdal.ko
+
+  dkms:
+    name: kdal-dkms package, installed on the runner's kernel
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: scripts/ci/apt-install.sh build-essential debhelper dh-dkms dkms cmake "linux-headers-$(uname -r)"
+      - name: Build, install and remove kdal-dkms
+        run: scripts/ci/dkms-check.sh build/dkms
 
   # The one check main's ruleset requires: every job above passed (a new
   # job is required by being listed in needs, not in the ruleset; the
@@ -108,7 +123,7 @@ jobs:
   # failed on main for a day after #61).
   ci-ok:
     name: ci ok
-    needs: [quality-gate, build-and-smoke, e2e, kunit, module-6-6]
+    needs: [quality-gate, build-and-smoke, e2e, kunit, module-6-6, dkms]
     if: always()
     runs-on: ubuntu-24.04
     steps:

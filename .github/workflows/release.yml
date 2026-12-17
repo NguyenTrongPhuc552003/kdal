@@ -107,7 +107,7 @@ jobs:
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/release/tar-clean.py "out/kdal-v$VERSION.tar.gz" src.tar
       - name: deb
         run: |
-          scripts/ci/apt-install.sh build-essential debhelper cmake
+          scripts/ci/apt-install.sh build-essential debhelper dh-dkms cmake
           cp -r packaging/debian .
           [ "$(cat debian/source/format)" = "3.0 (quilt)" ] || { echo "FAIL: debian/source/format"; exit 1; }
           dpkg-buildpackage -us -uc -b -d

@@ -34,7 +34,8 @@ example `0.2.0`):
    a `## [X.Y.Z] - DATE` section; the tag does not exist yet; the CI test
    script passes.
 2. **build**: the old workflow's jobs (SDK matrix, source, deb, rpm,
-   extension), with every tarball written by one script
+   extension; the deb job also builds `kdal-dkms`, the module's source
+   for DKMS, since 2026-12-17), with every tarball written by one script
    (`scripts/release/tar-clean.py`): entries sorted, uid and gid 0, no
    owner names, the commit's time as mtime. The source tarball is `git
    archive` passed through the same script. No Marketplace step.

@@ -2,7 +2,7 @@ Source: kdal
 Section: devel
 Priority: optional
 Maintainer: Trong Phuc Nguyen <trongphuc.ng552003@gmail.com>
-Build-Depends: debhelper-compat (= 13), cmake (>= 3.20), gcc
+Build-Depends: debhelper-compat (= 13), dh-dkms, cmake (>= 3.20), gcc
 Standards-Version: 4.7.0
 Homepage: https://github.com/NguyenTrongPhuc552003/kdal
 Vcs-Git: https://github.com/NguyenTrongPhuc552003/kdal.git
@@ -30,3 +30,16 @@ Depends: kdal (= ${binary:Version}), ${misc:Depends}
 Description: Kernel Device Abstraction Layer - development headers
  Development headers for building against the KDAL compiler library
  (libkdalc) and the kernel-space API. Includes kdal/ and kdalc/ headers.
+
+Package: kdal-dkms
+Architecture: all
+Depends: dkms, ${misc:Depends}
+Suggests: linux-headers-generic
+Description: Kernel Device Abstraction Layer - kernel module source for DKMS
+ The source of the kdal.ko kernel module, built by DKMS for every installed
+ kernel that has its headers, and again when a new kernel is installed. Use
+ it on a board whose kernel is the vendor's (an arm64 single-board computer,
+ for example): the module is built there, against that kernel.
+ .
+ Once loaded, kdal.ko reports the resource demand of the machine's devices
+ in /sys/kernel/debug/kdal/demand (JSON, FF-A partition manifest vocabulary).

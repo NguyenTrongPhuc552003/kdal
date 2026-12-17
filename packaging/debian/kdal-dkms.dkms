@@ -1,0 +1,8 @@
+PACKAGE_NAME="kdal"
+PACKAGE_VERSION="#MODULE_VERSION#"
+BUILT_MODULE_NAME[0]="kdal"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+# the kbuild Makefile's "all" target, for the kernel DKMS builds for
+MAKE[0]="make KDIR=${kernel_source_dir} all"
+CLEAN="make KDIR=${kernel_source_dir} clean"
+AUTOINSTALL="yes"
