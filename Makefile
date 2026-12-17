@@ -70,4 +70,6 @@ kdal-$(KDAL_KUNIT) += \
 	tests/kunit/test_accel.o \
 	tests/kunit/test_demand.o
 
-ccflags-y += -I$(PWD)/include
+# $(src), not $(PWD): before Linux 6.13 Kbuild reads this file again from
+# the kernel's directory, where $(PWD) is the kernel tree (KD-01).
+ccflags-y += -I$(src)/include

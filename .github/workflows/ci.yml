@@ -78,13 +78,37 @@ jobs:
         if: failure()
         run: tail -150 build/kunit/console.log || true
 
+  # The CIX vendor kernels are older than v6.13, where Kbuild changed the
+  # directory it reads a module's Makefile from (docs/open-findings-20261213.md,
+  # B1). Build only: no Module.symvers, so unresolved symbols are warnings.
+  module-6-6:
+    name: kernel module build against Linux v6.6 (build only)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: scripts/ci/apt-install.sh gcc-aarch64-linux-gnu make bc flex bison libelf-dev libssl-dev
+      - name: Linux v6.6 (commit ffc25326), arm64 defconfig, modules_prepare
+        run: |
+          git init -q ../linux
+          git -C ../linux fetch -q --depth 1 https://github.com/torvalds/linux ffc253263a1375a65fa6c9f62a893e9767fbebfa
+          git -C ../linux checkout -q FETCH_HEAD
+          make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig modules_prepare >/dev/null
+      - name: Build kdal.ko
+        run: |
+          make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            M="$PWD" KBUILD_MODPOST_WARN=1 -j"$(nproc)" modules
+          test -f kdal.ko
+
   # The one check main's ruleset requires: every job above passed (a new
   # job is required by being listed in needs, not in the ruleset; the
   # ruleset's own list had left out the end-to-end suites, which then
   # failed on main for a day after #61).
   ci-ok:
     name: ci ok
-    needs: [quality-gate, build-and-smoke, e2e, kunit]
+    needs: [quality-gate, build-and-smoke, e2e, kunit, module-6-6]
     if: always()
     runs-on: ubuntu-24.04
     steps:
