@@ -91,3 +91,14 @@ records), so KUnit results should not change [I].
 | X4 | KUnit in QEMU (v6.18) after B3 to B5 and B8 | the same test totals as `main`, all passing; no Oops, BUG, call trace or panic (B7 now fails on them) |
 | X5 | `kdality dt-gen --irq 988` and `--irq 2000` | exit 1, "invalid value for '--irq'"; `--irq 0` and `--irq 987` accepted |
 | X6 | every other CI job | as on `main` |
+
+## Results (pull request #66)
+
+| Row | Result |
+| - | - |
+| X1 | holds: the same v6.6 build of `main` stops at `kdal/core/kdal.h` in every file (run in the review's scratch tree, arm64 defconfig, GCC 13.3) [F] |
+| X2 | holds: the v6.6 job passes in CI; locally `kdal.ko` links with only the known format-attribute hint on `put()` (W=1) [F] |
+| X3 | holds: `dtgen-check.sh` passes, both overlays carry `"<specific>", "kdal,device"` [F] |
+| X4 | holds: KUnit in QEMU passes on the digest-pinned SDK run 5 (`kdal-demand: pass:2`, the pl061 demand MMIO 0x9030000 and INTID 39); no Oops, BUG, call trace or panic [F] |
+| X5 | holds: `--irq 0` and `987` accepted, `988` and `2000` refused with the message [F] |
+| X6 | holds: quality gate, smoke tests and end-to-end suites pass [F] |
