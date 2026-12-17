@@ -95,6 +95,20 @@ disabled bus `kdal-offbus` with an enabled child `child@c150000`.
 Code is expected to grow by about 200 lines in `src/core/demand.c` and to
 shrink by about 60 in the device-tree backend.
 
-## Results
+## Results (pull request #67)
 
-To be written after the CI run.
+CI on the pull request: the KUnit job (Linux 6.18, the ELMOS SDK kernel of
+run 5) and the Linux v6.6 build. **[F]** unless marked.
+
+| # | Result |
+|---|---|
+| E1 | holds: the four regions with their base, 1 page and INTIDs 33, 34, 39, 39 |
+| E2 | holds: `intc@8000000` two regions of 16 pages and no interrupts; `flash@0` two of 16384; `pcie@10000000` 0x4010000000, 65536 pages |
+| E3 | holds: `timer` with no MMIO and INTIDs 29, 30, 27, 26 in that order; `pmu` INTID 23 |
+| E4 | holds: 32 `virtio_mmio` regions, INTIDs 48 to 79; `virtio_mmio@a003e00` from 0xa003000, 1 page |
+| E5 | holds: none of the ten nodes is reported |
+| E6 | holds: region 0 with six INTIDs 132 to 137, `smmu-id` 0, StreamIDs [8, 9], `smmu-node` `/kdal-iommu@c120000`; region 1 0xc110000, 2 pages; region 2 with 0 pages, `smmu-id` 1, StreamIDs [5] |
+| E7 | holds: `kdal-demand` pass 3 of 3, none skipped (the device-tree case ran) |
+| E8 | holds: format `kdal-demand/2`, valid JSON, 50 regions (the 45 of QEMU's tree with the GPIO node, and 5 from the test nodes, as counted from the tree before the run); no `KDAL-CI: demand` line; no Oops, BUG, call trace or panic; every suite passes (registry 9, event 6, core 10, driver 8, accel 5, demand 3) |
+| E9 | holds: kdal.ko builds against Linux v6.6 (also locally, with W=1: no warning once `put()` carries the printf attribute) |
+| E10 | open: HAVEN's pin stays at `eb5b89d` until its next move |
