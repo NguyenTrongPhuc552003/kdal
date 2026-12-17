@@ -198,92 +198,141 @@ static bool dt_reg(struct device_node *np, int i, struct resource *res)
 	return !of_address_to_resource(np, i, res) && (res->flags & IORESOURCE_MEM);
 }
 
-static void dt_node(struct demand_ctx *c, struct device_node *np)
+/* What one node asks for, counted before anything is written. */
+struct dt_counts {
+	int nreg;	/* reg entries */
+	int reg0;	/* the first one that is MMIO, or -1 */
+	int nirq;	/* interrupts with a GIC parent */
+	int other;	/* interrupts with another parent */
+	int n_iommus;	/* iommus entries */
+};
+
+static void dt_count(struct device_node *np, struct dt_counts *n)
 {
 	struct of_phandle_args args;
-	struct device_node *smmu0, *s;
 	struct resource res;
-	int nreg = 0, reg0 = -1, nirq = 0, other = 0, n_iommus, region, i, j;
-	bool gic = dt_is_gic(np), seen, first = true;
+	int i;
 
-	while (nreg < DT_MAX_ENTRIES && of_get_address(np, nreg, NULL, NULL))
-		nreg++;
-	for (i = 0; i < nreg && reg0 < 0; i++)
+	*n = (struct dt_counts){ .reg0 = -1 };
+	while (n->nreg < DT_MAX_ENTRIES && of_get_address(np, n->nreg, NULL, NULL))
+		n->nreg++;
+	for (i = 0; i < n->nreg && n->reg0 < 0; i++)
 		if (dt_reg(np, i, &res))
-			reg0 = i;
+			n->reg0 = i;
 	/* a GIC's own interrupts (maintenance) belong to EL2, never a partition */
-	for (i = 0; !gic && i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
+	for (i = 0; !dt_is_gic(np) && i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
 		if (dt_gic_intid(&args) >= 0)
-			nirq++;
+			n->nirq++;
 		else
-			other++;
+			n->other++;
 		of_node_put(args.np);
 	}
-	n_iommus = of_count_phandle_with_args(np, "iommus", "#iommu-cells");
-	if (n_iommus < 0)
-		n_iommus = 0;
-	n_iommus = min(n_iommus, DT_MAX_ENTRIES);
-	if (reg0 < 0 && !nirq && !n_iommus)
-		return;
+	n->n_iommus = clamp(of_count_phandle_with_args(np, "iommus", "#iommu-cells"),
+			    0, DT_MAX_ENTRIES);
+}
 
-	/* region 0: the first MMIO range, the interrupts, the first SMMU's streams */
-	dt_put_head(c, np, 0);
-	if (reg0 >= 0 && dt_reg(np, reg0, &res))
-		put_mmio(c, res.start, resource_size(&res));
-	else
-		put(c, ", \"pages-count\": 0");
-	put(c, ", \"attributes\": \"0x3\"");
-	if (nirq) {
-		put(c, ", \"interrupts\": [");
-		for (i = 0; i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
-			int intid = dt_gic_intid(&args);
+/* ", \"interrupts\": [...]": the node's GIC INTIDs, in order */
+static void dt_put_irqs(struct demand_ctx *c, struct device_node *np)
+{
+	struct of_phandle_args args;
+	bool first = true;
+	int i, intid;
 
-			of_node_put(args.np);
-			if (intid < 0)
-				continue;
-			put(c, "%s{\"id\": %d}", first ? "" : ", ", intid);
-			first = false;
-		}
-		put(c, "]");
+	put(c, ", \"interrupts\": [");
+	for (i = 0; i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
+		intid = dt_gic_intid(&args);
+		of_node_put(args.np);
+		if (intid < 0)
+			continue;
+		put(c, "%s{\"id\": %d}", first ? "" : ", ", intid);
+		first = false;
 	}
-	if (other)
-		put(c, ", \"other-interrupts\": %d", other);
-	smmu0 = n_iommus ? dt_iommu(np, 0) : NULL;
-	if (smmu0)
-		dt_put_streams(c, np, smmu0, n_iommus);
-	put(c, "}");
+	put(c, "]");
+}
 
-	/* the other MMIO ranges */
-	region = 1;
-	for (i = reg0 + 1; reg0 >= 0 && i < nreg; i++) {
+/* the MMIO ranges after the first; returns the next region number */
+static int dt_put_more_regs(struct demand_ctx *c, struct device_node *np,
+			    const struct dt_counts *n, int region)
+{
+	struct resource res;
+	int i;
+
+	for (i = n->reg0 + 1; n->reg0 >= 0 && i < n->nreg; i++) {
 		if (!dt_reg(np, i, &res))
 			continue;
 		dt_put_head(c, np, region++);
 		put_mmio(c, res.start, resource_size(&res));
 		put(c, ", \"attributes\": \"0x3\"}");
 	}
+	return region;
+}
 
-	/* StreamIDs behind any other SMMU: one region with no pages per SMMU */
-	for (i = 1; i < n_iommus; i++) {
+/* true when iommus entries 0 to i - 1 already name SMMU s */
+static bool dt_smmu_seen(struct device_node *np, int i, struct device_node *s)
+{
+	struct device_node *t;
+	bool seen = false;
+	int j;
+
+	for (j = 0; j < i && !seen; j++) {
+		t = dt_iommu(np, j);
+		seen = t == s;
+		of_node_put(t);
+	}
+	return seen;
+}
+
+/* StreamIDs behind any SMMU after the first: one region with no pages each */
+static void dt_put_more_smmus(struct demand_ctx *c, struct device_node *np,
+			      const struct dt_counts *n, int region)
+{
+	struct device_node *s;
+	int i;
+
+	for (i = 1; i < n->n_iommus; i++) {
 		s = dt_iommu(np, i);
 		if (!s)
 			continue;
-		seen = s == smmu0;
-		for (j = 1; j < i && !seen; j++) {
-			struct device_node *t = dt_iommu(np, j);
-
-			seen = t == s;
-			of_node_put(t);
-		}
-		if (!seen) {
+		if (!dt_smmu_seen(np, i, s)) {
 			dt_put_head(c, np, region++);
 			put(c, ", \"pages-count\": 0, \"attributes\": \"0x3\"");
-			dt_put_streams(c, np, s, n_iommus);
+			dt_put_streams(c, np, s, n->n_iommus);
 			put(c, "}");
 		}
 		of_node_put(s);
 	}
+}
+
+static void dt_node(struct demand_ctx *c, struct device_node *np)
+{
+	struct device_node *smmu0;
+	struct dt_counts n;
+	struct resource res;
+	int region;
+
+	dt_count(np, &n);
+	if (n.reg0 < 0 && !n.nirq && !n.n_iommus)
+		return;
+
+	/* region 0: the first MMIO range, the interrupts, the first SMMU's streams */
+	dt_put_head(c, np, 0);
+	if (n.reg0 >= 0 && dt_reg(np, n.reg0, &res))
+		put_mmio(c, res.start, resource_size(&res));
+	else
+		put(c, ", \"pages-count\": 0");
+	put(c, ", \"attributes\": \"0x3\"");
+	if (n.nirq)
+		dt_put_irqs(c, np);
+	if (n.other)
+		put(c, ", \"other-interrupts\": %d", n.other);
+	smmu0 = n.n_iommus ? dt_iommu(np, 0) : NULL;
+	if (smmu0)
+		dt_put_streams(c, np, smmu0, n.n_iommus);
+	put(c, "}");
 	of_node_put(smmu0);
+
+	region = dt_put_more_regs(c, np, &n, 1);
+	dt_put_more_smmus(c, np, &n, region);
 }
 
 static void dt_demand(struct demand_ctx *c)
