@@ -37,7 +37,9 @@ check() {
 		bad "$(basename "$1"): no $2.dtso"
 		return 0
 	fi
-	grep -q "compatible = \"$3\";" "$f" || bad "$2.dtso: no compatible \"$3\""
+	# the specific string, then the one kdal.ko scans for (KD-03)
+	grep -q "compatible = \"$3\", \"kdal,device\";" "$f" ||
+		bad "$2.dtso: no compatible \"$3\", \"kdal,device\""
 	n=$(grep -c '^ *\*   [A-Za-z_0-9]* @ 0x' "$f" || true)
 	[ "$n" = "$4" ] || bad "$2.dtso: $n registers listed, expected $4"
 	size=$(sed -n 's/.*reg = <0x0 0x[0-9a-f]* 0x0 \(0x[0-9a-f]*\)>;.*/\1/p' "$f")
@@ -79,6 +81,24 @@ elif [ ! -s "$OUT/bad.out" ]; then
 else
 	echo "ok: a file that does not parse is refused"
 fi
+
+# --irq is the GIC SPI number: 0 to 987 (KD-12)
+for irq in 0 987; do
+	if "$KDALITY" dt-gen "$ROOT/tests/dtgen/led.kdh" -o "$OUT/irq" --irq "$irq" >"$OUT/irq.out" 2>&1; then
+		echo "ok: --irq $irq accepted"
+	else
+		bad "--irq $irq refused: $(cat "$OUT/irq.out")"
+	fi
+done
+for irq in 988 2000; do
+	if "$KDALITY" dt-gen "$ROOT/tests/dtgen/led.kdh" -o "$OUT/irq" --irq "$irq" >"$OUT/irq.out" 2>&1; then
+		bad "--irq $irq accepted"
+	elif ! grep -q "invalid value for '--irq'" "$OUT/irq.out"; then
+		bad "--irq $irq refused without the message: $(cat "$OUT/irq.out")"
+	else
+		echo "ok: --irq $irq refused"
+	fi
+done
 
 if [ "$FAILS" -ne 0 ]; then
 	echo "dt-gen check: $FAILS failed"
