@@ -48,7 +48,8 @@ grep -qx "PACKAGE_VERSION=\"$VERSION\"" "$OUT/dkms.conf" || fail "dkms.conf has 
 echo "ok: kdal, kdal-dev and kdal-dkms; kdal-dkms is all, depends on dkms, holds the tree and dkms.conf $VERSION"
 
 echo "== P3: install on $KVER"
-sudo apt-get install -y -q "$deb" >"$OUT/install.log" 2>&1 ||
+# the logs are this user's files: only apt-get runs as root
+sudo apt-get install -y -q "$deb" 2>&1 | cat >"$OUT/install.log" ||
 	{ tail -40 "$OUT/install.log"; cat /var/lib/dkms/kdal/"$VERSION"/build/make.log 2>/dev/null | tail -40; fail "install"; }
 dkms status kdal | tee "$OUT/dkms-status.txt"
 grep -q "kdal/$VERSION, $KVER, .*: installed" "$OUT/dkms-status.txt" || fail "dkms status"
@@ -58,7 +59,7 @@ grep -qE "^description: " "$OUT/modinfo.txt" || fail "modinfo description"
 echo "ok: kdal.ko built and installed by DKMS for $KVER"
 
 echo "== P4: remove"
-sudo apt-get remove -y -q kdal-dkms >"$OUT/remove.log" 2>&1 || { tail -20 "$OUT/remove.log"; fail "remove"; }
+sudo apt-get remove -y -q kdal-dkms 2>&1 | cat >"$OUT/remove.log" || { tail -20 "$OUT/remove.log"; fail "remove"; }
 [ -z "$(dkms status kdal)" ] || fail "dkms still lists kdal: $(dkms status kdal)"
 ls -d /usr/src/kdal-* >/dev/null 2>&1 && fail "/usr/src/kdal-* left behind"
 echo "ok: removed, nothing left"

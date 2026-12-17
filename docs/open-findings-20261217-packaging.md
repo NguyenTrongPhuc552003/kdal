@@ -49,6 +49,17 @@ kernel (6.8 or later, Azure). Nothing in the module is arm64-only [I, read
 from `src/`]; if it fails, the failure is recorded and the check moves to
 building against the ELMOS SDK kernel tree, which is arm64.
 
-## Results
+## Results (pull request #68)
 
-To be written after the CI run.
+| # | Result |
+|---|---|
+| P1 | holds: 30 files, only `Makefile`, `LICENSE`, `include/kdal/` and `src/{core,backends,drivers}/` (CI and locally) [F] |
+| P2 | holds: `kdal-dkms_0.2.0-1_all.deb`, `Architecture: all`, `Depends: dkms (>= 2.1.0.0)`, `dkms.conf` with `PACKAGE_VERSION="0.2.0"`, the Makefile and the sources [F] |
+| P3 | holds: DKMS built and installed kdal.ko for the runner's kernel, `7.0.0-1020-azure` (x86_64): `dkms status` "installed", `modinfo` version 0.2.0 and "Kernel Device Abstraction Layer" [F]. Locally DKMS also built it for an Ubuntu `6.8.0-155-generic` kernel (x86_64) [F]. The open question is answered: nothing in the module stops an x86_64 build |
+| P4 | holds: after removal `dkms status` lists nothing and `/usr/src/kdal-*` is gone [F] |
+| P5 | holds: the Linux v6.6 arm64 job builds kdal.ko from the tree (also locally from the package's own files: 468368 bytes) [F] |
+| P6 | holds: `kdal`, `kdal-dev` and `kdal-dkms`; `kdal` still holds `kdalc` and `kdality` [F] |
+
+On the board itself the check is still to do: `apt install ./kdal-dkms_*.deb`
+with the vendor kernel's headers installed, then `modprobe kdal` and the
+demand report (HAVEN's board kit, after first light).
