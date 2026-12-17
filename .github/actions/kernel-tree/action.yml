@@ -22,8 +22,10 @@ runs:
     - name: Pull the pinned ELMOS SDK kernel (private package)
       shell: bash
       env:
-        # pinned run tag: a new SDK build reaches KDAL only through a reviewed change
-        SDK: ghcr.io/nguyentrongphuc552003/elmos-sdk:linux-6.18-4
+        # pinned by digest, the same SDK build HAVEN boots (haven
+        # ecosystem.lock.json): a re-pushed tag cannot change it (XC-1)
+        SDK: ghcr.io/nguyentrongphuc552003/elmos-sdk@sha256:cea68ea3dc184f408c9462142f69a2ac6253dc9c5f9add1627afa64fc093cf74
+        SDK_RUN: "5"
         TOKEN: ${{ inputs.token }}
       run: |
         echo "$TOKEN" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -31,7 +33,7 @@ runs:
         oras pull "$SDK" -o build/ci-kernel
         oras logout ghcr.io
         ls build/ci-kernel
-        python3 -c 'import json;m=json.load(open("build/ci-kernel/manifest.json"));print("SDK", m["linux"]["version_string"], "elmos", m["elmos_commit"], "run", m["run"])'
+        python3 -c 'import json,os,sys;m=json.load(open("build/ci-kernel/manifest.json"));print("SDK", m["linux"]["version_string"], "elmos", m["elmos_commit"], "run", m["run"]);sys.exit(0 if str(m["run"])==os.environ["SDK_RUN"] else "SDK manifest is not run "+os.environ["SDK_RUN"])'
     - name: Install kernel build tools
       shell: bash
       run: |
