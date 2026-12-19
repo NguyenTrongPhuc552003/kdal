@@ -19,4 +19,4 @@ URL) needs `KDAL_CI_KERNEL_SRC_SHA256` with it.
 |---|---|---|---|
 | Y1 | a tarball with another hash (`file://`, local) | refused before `tar`, no `linux-6.18/` written | holds: "SHA-256 differs from the pin", exit 1, no source tree [F] |
 | Y2 | a `kernel.release` of another version | refused before the download | holds: "kernel.release 6.12.0 is not Linux 6.18", exit 1 [F] |
-| Y3 | CI (KUnit job, v6.6 build, DKMS) | passes; the source checks out | to be written |
+| Y3 | CI (KUnit job, v6.6 build, DKMS) | passes; the source checks out | holds: every job passes; the KUnit job downloads the tarball (no cache) and the script stops on a mismatch, so the pin matches kernel.org's file (the "OK" line itself is cut by the action's `tail -2`) [F] |
