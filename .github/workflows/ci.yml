@@ -116,6 +116,8 @@ jobs:
         run: scripts/ci/apt-install.sh build-essential debhelper dh-dkms dkms cmake "linux-headers-$(uname -r)"
       - name: Build, install and remove kdal-dkms
         run: scripts/ci/dkms-check.sh build/dkms
+      - name: The runner-retry decision (docs/ci-runner-retry-20261219.md, Q1)
+        run: python3 -m unittest -v scripts/ci/test_runner_retry.py
 
   # The one check main's ruleset requires: every job above passed (a new
   # job is required by being listed in needs, not in the ruleset; the
