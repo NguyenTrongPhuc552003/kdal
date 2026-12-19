@@ -15,7 +15,10 @@ config KDAL_QEMU_BACKEND
 
 config KDAL_EXAMPLE_DRIVERS
 	bool "Enable example drivers"
-	depends on KDAL
+	depends on KDAL && KDAL_QEMU_BACKEND
 	default y
+	help
+	  Four example devices (UART, I2C, SPI, GPU) whose rings come from
+	  the QEMU backend.
 
 endmenu

@@ -7,7 +7,7 @@
 they are `n`, but `src/core/kdal.c` calls their start-up and shut-down
 functions unconditionally. Built against Linux v6.6 (arm64 defconfig,
 `modules_prepare`) with `CONFIG_KDAL_QEMU_BACKEND=n
-CONFIG_KDAL_EXAMPLE_DRIVERS=n`, at `main` (`d0b5b2c`): the build finishes
+CONFIG_KDAL_EXAMPLE_DRIVERS=n`, at `main` (`99d8b22`): the build finishes
 (the module has no `Module.symvers` to check against, so modpost only
 warns), and `nm -u kdal.ko` lists 10 KDAL functions it does not contain
 (`kdal_qemu_backend_init` and `_exit`, and the four example drivers' init

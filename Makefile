@@ -28,10 +28,20 @@ clean:
 obj-m += kdal.o
 
 # Out of tree, the kernel's Kconfig never sees ./Kconfig, so these options
-# are unset; default them as Kconfig does. kdal.c calls both parts
-# unconditionally, so building without them fails at modpost.
+# are unset; default them as Kconfig does. Either can be turned off on the
+# command line (make CONFIG_KDAL_QEMU_BACKEND=n CONFIG_KDAL_EXAMPLE_DRIVERS=n);
+# the C code sees KDAL_QEMU_BACKEND and KDAL_EXAMPLE_DRIVERS
+# (docs/optional-backend-20261219.md). The example drivers take their
+# rings from the QEMU backend, so they need it.
 CONFIG_KDAL_QEMU_BACKEND ?= y
 CONFIG_KDAL_EXAMPLE_DRIVERS ?= y
+ifeq ($(CONFIG_KDAL_EXAMPLE_DRIVERS),y)
+ifneq ($(CONFIG_KDAL_QEMU_BACKEND),y)
+$(error CONFIG_KDAL_EXAMPLE_DRIVERS=y needs CONFIG_KDAL_QEMU_BACKEND=y)
+endif
+endif
+ccflags-$(CONFIG_KDAL_QEMU_BACKEND) += -DKDAL_QEMU_BACKEND
+ccflags-$(CONFIG_KDAL_EXAMPLE_DRIVERS) += -DKDAL_EXAMPLE_DRIVERS
 
 kdal-y := \
 	src/core/module.o \
@@ -67,8 +77,11 @@ kdal-$(KDAL_KUNIT) += \
 	tests/kunit/test_event.o \
 	tests/kunit/test_core.o \
 	tests/kunit/test_driver.o \
-	tests/kunit/test_accel.o \
 	tests/kunit/test_demand.o
+# the accelerator suite tests the GPU example driver
+ifeq ($(CONFIG_KDAL_EXAMPLE_DRIVERS),y)
+kdal-$(KDAL_KUNIT) += tests/kunit/test_accel.o
+endif
 
 # $(src), not $(PWD): before Linux 6.13 Kbuild reads this file again from
 # the kernel's directory, where $(PWD) is the kernel tree (KD-01).
