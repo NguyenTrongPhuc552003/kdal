@@ -23,4 +23,4 @@ board's KDAL device (O1, KD-03); the finding's second half stays open.
 | D1 | the two dt-gen check files, default options | output identical to `main`'s | holds: both files, with and without `--irq 7`, identical to `main`'s output [F] |
 | D2 | `--irq 7 --interrupt-cells 4`, applied to the four-cell tree | `interrupts = 0 7 4 0`, four cells | holds: `0 7 4 0` [F] |
 | D3 | `--interrupt-cells 2`, `5`, `x` | refused with "invalid value for '--interrupt-cells'", exit 1 | holds: all three refused with the message [F, `dtgen-check.sh`] |
-| D4 | CI (with the D2 and D3 cases in `dtgen-check.sh`) | passes | |
+| D4 | CI (with the D2 and D3 cases in `dtgen-check.sh`) | passes | holds after one fix: run 50509415947 failed the quality gate (`parse_args` complexity 17, an increment inside a condition); with one helper for the numeric options run 50509944910 passes [F] |
