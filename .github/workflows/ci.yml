@@ -104,6 +104,27 @@ jobs:
           make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             M="$(cd ../dkms-tree && pwd)" KBUILD_MODPOST_WARN=1 -j"$(nproc)" modules
           test -f ../dkms-tree/kdal.ko
+      # without the QEMU backend and the example drivers: nothing of theirs
+      # left in or referred to (docs/optional-backend-20261219.md, O2, O3)
+      - name: Build kdal.ko without the QEMU backend and examples
+        run: |
+          scripts/release/dkms-tree.sh ../lean-tree
+          lean="$(cd ../lean-tree && pwd)"
+          make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            M="$lean" KBUILD_MODPOST_WARN=1 -j"$(nproc)" \
+            CONFIG_KDAL_QEMU_BACKEND=n CONFIG_KDAL_EXAMPLE_DRIVERS=n modules
+          if aarch64-linux-gnu-nm -u "$lean/kdal.ko" | grep kdal_; then
+            echo "FAIL: kdal.ko refers to KDAL functions it does not contain"; exit 1
+          fi
+          if aarch64-linux-gnu-nm --defined-only "$lean/kdal.ko" | grep -E ' kdal_(qemu|uart|i2c|spi|gpu)_'; then
+            echo "FAIL: the backend or an example is still built in"; exit 1
+          fi
+          if make -C ../linux O="$PWD/../k66" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            M="$lean" CONFIG_KDAL_QEMU_BACKEND=n modules > ../bad.log 2>&1; then
+            echo "FAIL: the examples built without the backend"; exit 1
+          fi
+          grep -q "needs CONFIG_KDAL_QEMU_BACKEND=y" ../bad.log
+          echo "lean kdal.ko: no backend, no examples, no dangling KDAL symbol"
 
   dkms:
     name: kdal-dkms package, installed on the runner's kernel

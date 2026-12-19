@@ -22,8 +22,19 @@ struct virtqueue;
 /* true when cmd may reach the selected driver: KDAL's ioctl type only (KD-09) */
 bool kdal_ioctl_forwardable(unsigned int cmd);
 
+#ifdef KDAL_QEMU_BACKEND
 int kdal_qemu_backend_init(void);
 void kdal_qemu_backend_exit(void);
+#else /* left out (docs/optional-backend-20261219.md) */
+static inline int kdal_qemu_backend_init(void)
+{
+	return 0;
+}
+
+static inline void kdal_qemu_backend_exit(void)
+{
+}
+#endif
 int kdal_soc_glue_init(void);
 void kdal_soc_glue_exit(void);
 int kdal_generic_platdev_init(void);
@@ -57,6 +68,7 @@ int kdal_qemu_virtio_accel_submit(struct kdal_device *device, const void *cmd,
 
 /* ── example drivers ─────────────────────────────────────────────── */
 
+#ifdef KDAL_EXAMPLE_DRIVERS
 int kdal_uart_driver_init(void);
 void kdal_uart_driver_exit(void);
 int kdal_i2c_driver_init(void);
@@ -65,6 +77,43 @@ int kdal_spi_driver_init(void);
 void kdal_spi_driver_exit(void);
 int kdal_gpu_driver_init(void);
 void kdal_gpu_driver_exit(void);
+#else /* left out (docs/optional-backend-20261219.md) */
+static inline int kdal_uart_driver_init(void)
+{
+	return 0;
+}
+
+static inline void kdal_uart_driver_exit(void)
+{
+}
+
+static inline int kdal_i2c_driver_init(void)
+{
+	return 0;
+}
+
+static inline void kdal_i2c_driver_exit(void)
+{
+}
+
+static inline int kdal_spi_driver_init(void)
+{
+	return 0;
+}
+
+static inline void kdal_spi_driver_exit(void)
+{
+}
+
+static inline int kdal_gpu_driver_init(void)
+{
+	return 0;
+}
+
+static inline void kdal_gpu_driver_exit(void)
+{
+}
+#endif
 
 /* the GPU example's accelerator operations (KUnit's test_accel.c) */
 extern const struct kdal_accel_ops *kdal_gpu_accel_ops;
