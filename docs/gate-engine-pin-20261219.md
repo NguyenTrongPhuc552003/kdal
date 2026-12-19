@@ -22,4 +22,4 @@ the file and line. It runs at the start of every gate, locally and in CI.
 |---|---|---|---|
 | X1 | `scripts/gate doctor` with the copies as they are | runs | holds: exit 0 [F] |
 | X2 | the same with one workflow at another commit | exit 2, the file and line named | holds: exit 2, `.github/workflows/weekly-deep.yml:33` named [F] |
-| X3 | the CI quality gate on the pull request | passes | to be written |
+| X3 | the CI quality gate on the pull request | passes | holds at pin `08617fe` (the first run, with the check only in `scripts/gate`, failed on copy drift, see above) [F] |
