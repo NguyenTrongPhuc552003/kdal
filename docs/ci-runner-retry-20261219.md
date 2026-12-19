@@ -35,5 +35,5 @@ and failed, or one a person cancelled, is never retried. The workflow has
 | Row | Result |
 | - | - |
 | Q1 | holds: 6 tests pass in CI and locally [F]. The workflow's own commands, run by hand against real runs, decide "retry" for ELMOS's miss (macos 50272273083, attempt 1), "no" for its second attempt, and "no: started and failed" for three real failures (kdal 44885116332, elmos 50074227619, haven 50460355374) [F] |
-| Q2 | after merge: the first `macos` run on `main` |
+| Q2 | holds: the `macos` runs on `main` after the merge (all passed) triggered `runner retry`, which skipped itself each time (first: run 50465177400) [F] |
 | Q3 | open until the next runner miss |
