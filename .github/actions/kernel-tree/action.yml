@@ -24,8 +24,8 @@ runs:
       env:
         # pinned by digest, the same SDK build HAVEN boots (haven
         # ecosystem.lock.json): a re-pushed tag cannot change it (XC-1)
-        SDK: ghcr.io/nguyentrongphuc552003/elmos-sdk@sha256:cea68ea3dc184f408c9462142f69a2ac6253dc9c5f9add1627afa64fc093cf74
-        SDK_RUN: "5"
+        SDK: ghcr.io/nguyentrongphuc552003/elmos-sdk@sha256:484938e3370a0bbe90dbb4cc5ccf3c07bbf217ca0e5b0638fc633b5b01512253
+        SDK_RUN: "9"
         TOKEN: ${{ inputs.token }}
       run: |
         echo "$TOKEN" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
