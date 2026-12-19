@@ -1,0 +1,12 @@
+{
+  "schema": "kdal-qemu-test-device/1",
+  "comment": "KDAL's test device on QEMU's arm64 virt machine: a kdal,device node over QEMU's PL061 GPIO. The one copy: kunit-qemu.sh and ELMOS's demo release read it (docs/qemu-test-device-20261219.md).",
+  "node": "kdal-gpio@9030000",
+  "compatible": "kdal,device",
+  "over": "pl061@9030000",
+  "base": "0x9030000",
+  "size": "0x1000",
+  "spi": 7,
+  "intid": 39,
+  "flags": 4
+}

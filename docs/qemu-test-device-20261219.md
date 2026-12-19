@@ -17,5 +17,5 @@ pin).
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| Q1 | `kunit-qemu.sh`'s device tree before and after (QEMU 8.2.2 virt dump) | the same `kdal.dtb` source text | |
+| Q1 | `kunit-qemu.sh`'s device tree before and after (QEMU 8.2.2 virt dump) | the same `kdal.dtb` source text | holds: identical text [F, local] |
 | Q2 | CI: KUnit in QEMU | 6 suites, 42 cases pass; the demand rows E1 to E8 pass | |

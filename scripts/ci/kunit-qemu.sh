@@ -39,18 +39,19 @@ echo "== device tree with a kdal,device node"
 QEMU_MACHINE=(-M virt -cpu cortex-a72 -smp 2 -m 512 -nographic -no-reboot -nic none)
 qemu-system-aarch64 "${QEMU_MACHINE[@]}" -machine dumpdtb="$OUT/virt.dtb" >/dev/null 2>&1
 dtc -q -I dtb -O dts -o "$OUT/virt.dts" "$OUT/virt.dtb"
-python3 - "$OUT/virt.dts" <<'PY'
-import sys
+python3 - "$OUT/virt.dts" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
+import json, sys
 p = sys.argv[1]
+t = json.load(open(sys.argv[2]))  # docs/qemu-test-device-20261219.md
 s = open(p).read().rstrip()
 assert s.endswith("};")
-node = """
-	kdal-gpio@9030000 {
-		compatible = "kdal,device";
-		reg = <0x00 0x9030000 0x00 0x1000>;
-		interrupts = <0x00 0x07 0x04>;
-	};
-
+node = f"""
+	{t["node"]} {{
+		compatible = "{t["compatible"]}";
+		reg = <0x00 {t["base"]} 0x00 {t["size"]}>;
+		interrupts = <0x00 {t["spi"]:#04x} {t["flags"]:#04x}>;
+	}};
+""" + """
 	kdal-multi@c100000 {
 		compatible = "kdal,test";
 		reg = <0x00 0xc100000 0x00 0x1000>, <0x00 0xc110000 0x00 0x2000>;
@@ -123,9 +124,10 @@ for s in $SUITES; do
 done
 # the report's own lines, tagged (scripts/ci/demand-extract.py)
 python3 "$ROOT/scripts/ci/demand-extract.py" "$OUT/console.log" "$OUT/demand.json" || true
-if python3 - "$OUT/demand.json" <<'PY'
+if python3 - "$OUT/demand.json" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
+t = json.load(open(sys.argv[2]))
 assert d["format"] == "kdal-demand/2", d["format"]
 regs = d["device-regions"]
 def one(desc, region=0):
@@ -138,7 +140,7 @@ def irqs(r, ids):
     assert [i["id"] for i in r.get("interrupts", [])] == ids, r
 # E1
 for desc, base, intid in (("pl011@9000000", "0x9000000", 33), ("pl031@9010000", "0x9010000", 34),
-                          ("pl061@9030000", "0x9030000", 39), ("kdal-gpio@9030000", "0x9030000", 39)):
+                          (t["over"], t["base"], t["intid"]), (t["node"], t["base"], t["intid"])):
     r = one(desc); mmio(r, base, 1); irqs(r, [intid])
 # E2
 r = one("intc@8000000"); mmio(r, "0x8000000", 16); irqs(r, [])
