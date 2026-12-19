@@ -17,6 +17,6 @@ URL) needs `KDAL_CI_KERNEL_SRC_SHA256` with it.
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| Y1 | a tarball with another hash (`file://`, local) | refused before `tar`, no `linux-6.18/` written | to be written |
-| Y2 | a `kernel.release` of another version | refused before the download | to be written |
+| Y1 | a tarball with another hash (`file://`, local) | refused before `tar`, no `linux-6.18/` written | holds: "SHA-256 differs from the pin", exit 1, no source tree [F] |
+| Y2 | a `kernel.release` of another version | refused before the download | holds: "kernel.release 6.12.0 is not Linux 6.18", exit 1 [F] |
 | Y3 | CI (KUnit job, v6.6 build, DKMS) | passes; the source checks out | to be written |
