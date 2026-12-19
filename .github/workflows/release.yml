@@ -183,8 +183,15 @@ jobs:
         run: |
           gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
             --title "v$VERSION [untested]" --notes-file notes.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
-            -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | head -1)
+          # the list can lag the create by seconds (HAVEN try-release run
+          # 50467565989 missed its own draft): ask for 30 s
+          id=
+          for _ in $(seq 10); do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | head -1)
+            [ -n "$id" ] && break
+            sleep 3
+          done
           [ -n "$id" ] || { echo "FAIL: no draft for v$VERSION"; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
