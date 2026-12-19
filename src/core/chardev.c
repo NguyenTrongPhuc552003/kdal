@@ -26,6 +26,7 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 
+#include <kdal/core/internal.h>
 #include <kdal/core/kdal.h>
 #include <kdal/core/version.h>
 #include <kdal/ioctl.h>
@@ -212,6 +213,15 @@ static ssize_t kdal_cdev_write(struct file *filp, const char __user *buf,
 	return dev->driver->ops->write(dev, buf, count, ppos);
 }
 
+/*
+ * Only commands of KDAL's ioctl type reach a driver: a driver never sees
+ * another subsystem's command numbers (docs/open-findings-20261219.md).
+ */
+bool kdal_ioctl_forwardable(unsigned int cmd)
+{
+	return _IOC_TYPE(cmd) == KDAL_IOCTL_MAGIC;
+}
+
 static long kdal_cdev_ioctl(struct file *filp, unsigned int cmd,
 			    unsigned long arg)
 {
@@ -229,8 +239,9 @@ static long kdal_cdev_ioctl(struct file *filp, unsigned int cmd,
 	case KDAL_IOCTL_SET_POWER:
 		return kdal_ioctl_set_power(fctx, arg);
 	default:
-		/* Forward unknown commands to the selected device driver */
-		if (fctx->selected && fctx->selected->driver &&
+		/* KDAL's other commands go to the selected device's driver */
+		if (kdal_ioctl_forwardable(cmd) && fctx->selected &&
+		    fctx->selected->driver &&
 		    fctx->selected->driver->ops &&
 		    fctx->selected->driver->ops->ioctl)
 			return fctx->selected->driver->ops->ioctl(
@@ -253,7 +264,7 @@ static struct miscdevice kdal_miscdev = {
 	.minor = MISC_DYNAMIC_MINOR,
 	.name = "kdal",
 	.fops = &kdal_cdev_fops,
-	.mode = 0666,
+	.mode = 0600, /* root only (KD-09); a board can add a udev rule */
 };
 
 /* ── init / exit ────────────────────────────────────────────────── */

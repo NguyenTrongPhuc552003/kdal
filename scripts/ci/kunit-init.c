@@ -26,6 +26,7 @@
 #define NR_OPENAT		56
 #define NR_REBOOT		142
 #define NR_FINIT_MODULE		273
+#define NR_NEWFSTATAT		79
 #define TCSBRK			0x5409
 #define REBOOT_MAGIC1		0xfee1dead
 #define REBOOT_MAGIC2		672274793
@@ -102,6 +103,32 @@ static void report(long kmsg, const char *s, long n)
 	sys3(NR_WRITE, kmsg, (long)rec, k);
 }
 
+/*
+ * /dev/kdal's mode (docs/open-findings-20261219.md, A1): devtmpfs mounted
+ * over /d, which held debugfs for the demand, then the node's st_mode
+ * (offset 16 of arm64's struct stat) printed in octal.
+ */
+static void print_devnode_mode(void)
+{
+	static char st[128];
+	static char line[] = "KDAL-CI: /dev/kdal mode 000000\n";
+	unsigned int mode;
+	long i;
+
+	if (sys5(NR_MOUNT, (long)"devtmpfs", (long)"/d", (long)"devtmpfs", 0, 0) != 0) {
+		say("KDAL-CI: cannot mount devtmpfs\n");
+		return;
+	}
+	if (sys4(NR_NEWFSTATAT, AT_FDCWD, (long)"/d/kdal", (long)st, 0) != 0) {
+		say("KDAL-CI: no /dev/kdal\n");
+		return;
+	}
+	mode = *(unsigned int *)(st + 16);
+	for (i = 29; i >= 24; i--, mode >>= 3)
+		line[i] = (char)('0' + (mode & 7U));
+	say(line);
+}
+
 static void print_demand(void)
 {
 	/* the report is sized by debugfs; this program reads up to 64 KiB */
@@ -154,8 +181,10 @@ void _start(void)
 	} else {
 		ret = sys3(NR_FINIT_MODULE, fd, (long)"", 0);
 		say(ret == 0 ? "KDAL-CI: insmod ok\n" : "KDAL-CI: insmod failed\n");
-		if (ret == 0)
+		if (ret == 0) {
 			print_demand();
+			print_devnode_mode();
+		}
 	}
 	/*
 	 * write() returns once the bytes are queued in the console tty, and
