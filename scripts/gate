@@ -13,6 +13,15 @@ commit="${pin#* }"
 case "$commit" in
 *[!0-9a-f]* | "") echo "gate: engine.commit in quality/gate.json is not a commit: '$commit'" >&2; exit 2 ;;
 esac
+# the workflows fetch haven's gate-tools action at the same commit (XC-13):
+# a second copy of the pin must not drift from this one
+drift="$(grep -rnoE 'gate-tools@[0-9a-fA-F]+' "$root/.github/workflows" 2>/dev/null |
+	grep -v "gate-tools@$commit\$" || true)"
+if [ -n "$drift" ]; then
+	echo "gate: these workflows pin haven's gate-tools at another commit than quality/gate.json ($commit):" >&2
+	echo "$drift" | sed "s|^$root/||" >&2
+	exit 2
+fi
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/haven-gate/$commit"
 if [ ! -f "$cache/tools/gate/gate.py" ]; then
 	tmp="$cache.tmp.$$"

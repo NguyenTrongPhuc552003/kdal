@@ -30,7 +30,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: The gate's tools (haven's action at the engine pin)
-        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@e1aef811633fad2a87c87f083e3e03c6682466aa
+        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@08617fe416900cdfeb2e0187c6c6732a2a9abf1e
         with:
           # libFuzzer's runtime (clang only recommends it)
           packages: libclang-rt-18-dev
