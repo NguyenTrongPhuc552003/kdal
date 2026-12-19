@@ -30,7 +30,7 @@ except one new build.
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| O1 | default build, v6.6 | the same object list and the same defined symbols (`nm --defined-only`) as at `main` | |
-| O2 | both off, v6.6 | builds; `nm -u` lists no `kdal_` symbol; no `kdal_qemu_`, `kdal_uart_`, `kdal_i2c_`, `kdal_spi_`, `kdal_gpu_` symbol defined | |
-| O3 | examples on, backend off | make stops before compiling, naming the dependency | |
-| O4 | CI: KUnit in QEMU, the v6.6 build (plus a new both-off build with the O2 checks), DKMS, the gate | pass; KUnit's suite and case counts as before | |
+| O1 | default build, v6.6 | the same object list and the same defined symbols (`nm --defined-only`) as at `main` | holds: identical object list and defined symbols [F, local] |
+| O2 | both off, v6.6 | builds; `nm -u` lists no `kdal_` symbol; no `kdal_qemu_`, `kdal_uart_`, `kdal_i2c_`, `kdal_spi_`, `kdal_gpu_` symbol defined | holds: 0 undefined KDAL symbols (10 at `main`), none of those defined [F, local and CI] |
+| O3 | examples on, backend off | make stops before compiling, naming the dependency | holds: "CONFIG_KDAL_EXAMPLE_DRIVERS=y needs CONFIG_KDAL_QEMU_BACKEND=y. Stop.", no object built [F] |
+| O4 | CI: KUnit in QEMU, the v6.6 build (plus a new both-off build with the O2 checks), DKMS, the gate | pass; KUnit's suite and case counts as before | holds: run 50509238972 passes; 6 suites, 42 cases, all pass, as `main`'s run 50499444026; the lean build's checks pass [F] |
