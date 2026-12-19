@@ -169,6 +169,13 @@ PY
 then :; else echo "demand: FAIL ($OUT/demand.json)"; fail=1; fi
 grep -E "not ok [0-9]+ test_" "$OUT/console.log" || true
 grep -E "Oops|BUG:|KDAL-CI:" "$OUT/console.log" || true
+# /dev/kdal root only (KD-09, docs/open-findings-20261219.md, A1)
+if grep -q "KDAL-CI: /dev/kdal mode 020600" "$OUT/console.log"; then
+	echo "devnode: A1 holds (crw-------)"
+else
+	echo "devnode: FAIL ($(grep -o 'KDAL-CI: [a-z/ ]*dev[a-z/ ]*[0-9]*' "$OUT/console.log" | head -1))"
+	fail=1
+fi
 # a report cut by the init program's buffer or by a kernel log record (KD-06)
 if grep -q "KDAL-CI: demand" "$OUT/console.log"; then
 	echo "demand: FAIL (truncated report or line)"

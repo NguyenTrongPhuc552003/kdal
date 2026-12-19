@@ -7,9 +7,12 @@
  */
 
 #include <kunit/test.h>
+#include <asm/ioctls.h>
 
 #include <kdal/api/common.h>
+#include <kdal/core/internal.h>
 #include <kdal/core/kdal.h>
+#include <kdal/ioctl.h>
 
 static void test_snapshot_after_init(struct kunit *test)
 {
@@ -107,6 +110,15 @@ static void test_find_nonexistent_device(struct kunit *test)
 
 /* ── suite ──────────────────────────────────────────────────────── */
 
+/* KD-09: only KDAL's ioctl type reaches a driver */
+static void test_ioctl_forwardable(struct kunit *test)
+{
+	KUNIT_EXPECT_TRUE(test, kdal_ioctl_forwardable(KDAL_IOCTL_GET_INFO));
+	KUNIT_EXPECT_TRUE(test, kdal_ioctl_forwardable(_IO(KDAL_IOCTL_MAGIC, 0x40)));
+	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(TCGETS));
+	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(_IO('X', 1)));
+}
+
 static struct kunit_case kdal_core_cases[] = {
 	KUNIT_CASE(test_snapshot_after_init),
 	KUNIT_CASE(test_find_uart_device),
@@ -118,6 +130,7 @@ static struct kunit_case kdal_core_cases[] = {
 	KUNIT_CASE(test_power_transition),
 	KUNIT_CASE(test_power_null_device),
 	KUNIT_CASE(test_find_nonexistent_device),
+	KUNIT_CASE(test_ioctl_forwardable),
 	{}
 };
 

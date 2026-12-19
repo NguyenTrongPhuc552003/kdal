@@ -19,6 +19,9 @@ struct virtqueue;
 
 /* ── backends: start-up and shut-down (called by src/core/kdal.c) ── */
 
+/* true when cmd may reach the selected driver: KDAL's ioctl type only (KD-09) */
+bool kdal_ioctl_forwardable(unsigned int cmd);
+
 int kdal_qemu_backend_init(void);
 void kdal_qemu_backend_exit(void);
 int kdal_soc_glue_init(void);
