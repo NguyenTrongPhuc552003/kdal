@@ -1,0 +1,46 @@
+# One retry when a hosted runner never came
+# (docs/ci-runner-retry-20261219.md): macOS arm64 jobs on main were
+# cancelled after 15 minutes without a machine (on 2026-12-14). Only a
+# run on main, on its first attempt, whose failed jobs all have no steps
+# and GitHub's "not acquired by Runner" annotation.
+name: runner retry
+
+on:
+  workflow_run:
+    workflows: [macos]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: retry a run whose jobs never got a runner
+    if: github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+      - name: Decide, and rerun the failed jobs once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq .jobs > jobs0.json
+          # each failed job with its check run's annotation messages (job id = check run id)
+          echo '{}' > ann.json
+          for id in $(jq -r '.[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped") | .id' jobs0.json); do
+            gh api "$api/check-runs/$id/annotations" > a.json
+            jq --arg id "$id" --slurpfile a a.json '. + {($id): [$a[0][].message]}' ann.json > t.json && mv t.json ann.json
+          done
+          jq --slurpfile ann ann.json '[.[] | . + {annotations: ($ann[0][(.id | tostring)] // [])}]' jobs0.json > jobs.json
+          decision=$(python3 scripts/ci/runner-retry.py jobs.json "$ATTEMPT" "$CONCLUSION")
+          echo "run $RUN attempt $ATTEMPT ($CONCLUSION): $decision"
+          if [ "$decision" = retry ]; then
+            gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          fi
