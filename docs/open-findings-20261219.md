@@ -35,6 +35,10 @@ On the board, partition A's Linux is the only user, and as root [I].
 Before the change the mode would read `020666` [I, from the code]; no run
 of the old code printed it, since the print is new.
 
-## Results
+## Results (pull request #70)
 
-To be written after the CI run.
+| # | Result |
+|---|---|
+| A1 | holds: `KDAL-CI: /dev/kdal mode 020600` in the KUnit boot (the console line shares its line with a kernel log record, as console and kmsg interleave; `kunit-qemu.sh` found it) [F] |
+| A2 | holds: `kdal-core` pass 11 of 11 with `test_ioctl_forwardable` (was 10) [F] |
+| A3 | holds: every suite passes (registry 9, event 6, core 11, driver 8, accel 5, demand 3); E1 to E6 hold (50 regions); the v6.6 build passes; the DKMS check passes [F] |
