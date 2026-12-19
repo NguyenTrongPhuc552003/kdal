@@ -9,7 +9,12 @@ copies agreed on 2026-12-19 (`e1aef81` everywhere), but nothing checked
 it: moving one and forgetting the other would run the gate's tools from
 one commit and its engine from another.
 
-**The change [P].** `scripts/gate` refuses to run (exit 2) when a workflow
+**The change [P].** The check lives in haven's template
+(`tools/gate/templates/repo-gate.sh`, haven #304), which `scripts/gate` must
+equal (the gate's copy-drift rule: the first CI run of this pull request
+failed on it with the check in `scripts/gate` alone). The engine pin moves
+from `e1aef81` to `08617fe` in all three places, `tools/gate/` unchanged
+between them. `scripts/gate` refuses to run (exit 2) when a workflow
 pins `gate-tools` at another commit than `quality/gate.json`, and names
 the file and line. It runs at the start of every gate, locally and in CI.
 
