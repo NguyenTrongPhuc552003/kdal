@@ -163,6 +163,7 @@ struct dtgen_opts {
 	const char *outdir;
 	unsigned long base_addr;
 	int irq; /* -1: none */
+	int irq_cells; /* the GIC's #interrupt-cells: 3, or 4 (CIX P1) */
 };
 
 static int generate_dtso(const kdal_device_node_t *dev,
@@ -214,7 +215,8 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	(void)fprintf(fp, "        target-path = \"/\";\n");
 	(void)fprintf(fp, "        __overlay__ {\n");
 	(void)fprintf(fp, "            %s@%lx {\n", dev->name, base_addr);
-	(void)fprintf(fp, "                compatible = \"%s\", \"kdal,device\";\n",
+	(void)fprintf(fp,
+		      "                compatible = \"%s\", \"kdal,device\";\n",
 		      compatible);
 	(void)fprintf(fp, "                reg = <0x0 0x%lx 0x0 0x%llx>;\n",
 		      base_addr, reg_size(dev));
@@ -223,7 +225,12 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	(void)fprintf(fp, "                status = \"okay\";\n");
 
 	/* Interrupts if signals contain irq */
-	if (irq_num >= 0) {
+	if (irq_num >= 0 && o->irq_cells == 4) {
+		(void)fprintf(fp,
+			      "                interrupts = <0x0 %d 0x4 0x0>; "
+			      "/* SPI, level high, no PPI partition */\n",
+			      irq_num);
+	} else if (irq_num >= 0) {
 		(void)fprintf(fp,
 			      "                interrupts = <0x0 %d 0x4>; "
 			      "/* SPI, level high */\n",
@@ -271,6 +278,8 @@ static void dtgen_help(void)
 		"  --base-addr <hex>  base MMIO address (default: 0x10000000)\n"
 		"  --irq <num>        GIC SPI number, INTID minus 32, 0 to 987\n"
 		"                     (default: none)\n"
+		"  --interrupt-cells <3|4>  the GIC's #interrupt-cells: 3 (QEMU virt,\n"
+		"                     default) or 4 (CIX P1, a PPI partition cell)\n"
 		"  -h, --help         show this help\n\n"
 		"Example:\n"
 		"  kdality dt-gen myled.kdh -o dtbs/ --base-addr 0x40010000 --irq 7\n\n"
@@ -282,11 +291,34 @@ static void dtgen_help(void)
 
 /* ── main entry ──────────────────────────────────────────────────── */
 
+/* The number after option `name` into *out, from argv[*argi] (moved on):
+ * 0, or -1 with a message when it is missing or not in [min, max]. */
+static int opt_number(int argc, char *const argv[], int *argi, const char *name,
+		      int base, unsigned long min, unsigned long max,
+		      const char *range, unsigned long *out)
+{
+	const char *v;
+
+	if (*argi >= argc) {
+		(void)fprintf(stderr, "dt-gen: missing value for '%s'\n", name);
+		return -1;
+	}
+	v = argv[*argi];
+	*argi += 1;
+	if (parse_number(v, base, out, max) || *out < min) {
+		(void)fprintf(stderr, "dt-gen: invalid value for '%s'%s\n",
+			      name, range);
+		return -1;
+	}
+	return 0;
+}
+
 /* The options into *o: 0 to go on, 1 after the help, -1 on an error.
  * argv[0] is the subcommand's name ("dt-gen"), not an input. */
 static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 {
 	int argi = 1;
+	unsigned long n;
 
 	while (argi < argc) {
 		const char *arg = argv[argi++];
@@ -302,34 +334,21 @@ static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 			}
 			o->outdir = argv[argi++];
 		} else if (strcmp(arg, "--base-addr") == 0) {
-			if (argi >= argc) {
-				fprintf(stderr,
-					"dt-gen: missing value for '--base-addr'\n");
+			if (opt_number(argc, argv, &argi, arg, 0, 0, ULONG_MAX,
+				       "", &o->base_addr))
 				return -1;
-			}
-			if (parse_number(argv[argi++], 0, &o->base_addr,
-					 ULONG_MAX)) {
-				(void)fprintf(
-					stderr,
-					"dt-gen: invalid value for '--base-addr'\n");
-				return -1;
-			}
 		} else if (strcmp(arg, "--irq") == 0) {
-			if (argi >= argc) {
-				fprintf(stderr,
-					"dt-gen: missing value for '--irq'\n");
+			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32
+			 * to 1019, so the SPI number is 0 to 987 (KD-12) */
+			if (opt_number(argc, argv, &argi, arg, 10, 0, 987,
+				       " (SPI number, 0 to 987)", &n))
 				return -1;
-			}
-			unsigned long irq;
-			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32 to
-			 * 1019, so the SPI number is 0 to 987 (KD-12) */
-			if (parse_number(argv[argi++], 10, &irq, 987)) {
-				(void)fprintf(
-					stderr,
-					"dt-gen: invalid value for '--irq' (SPI number, 0 to 987)\n");
+			o->irq = (int)n;
+		} else if (strcmp(arg, "--interrupt-cells") == 0) {
+			if (opt_number(argc, argv, &argi, arg, 10, 3, 4,
+				       " (3 or 4)", &n))
 				return -1;
-			}
-			o->irq = (int)irq;
+			o->irq_cells = (int)n;
 		} else if (arg[0] != '-') {
 			o->input = arg;
 		}
@@ -356,7 +375,7 @@ static void print_summary(const kdal_device_node_t *dev,
 
 int kdality_dtgen(int argc, char *const argv[])
 {
-	struct dtgen_opts o = { NULL, ".", 0x10000000, -1 };
+	struct dtgen_opts o = { NULL, ".", 0x10000000, -1, 3 };
 	char resolved_input[PATH_MAX];
 	char resolved_outdir[PATH_MAX];
 	char path[PATH_MAX];

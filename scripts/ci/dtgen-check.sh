@@ -100,6 +100,24 @@ for irq in 988 2000; do
 	fi
 done
 
+# --interrupt-cells 4 for the CIX P1 GIC (XC-4,
+# docs/dtgen-interrupt-cells-20261219.md, D2 and D3)
+if "$KDALITY" dt-gen "$ROOT/tests/dtgen/led.kdh" -o "$OUT/cells" --irq 7 --interrupt-cells 4 >"$OUT/cells.out" 2>&1 &&
+	grep -q "interrupts = <0x0 7 0x4 0x0>;" "$OUT/cells/led.dtso"; then
+	echo "ok: --interrupt-cells 4 writes four cells"
+else
+	bad "--interrupt-cells 4: $(cat "$OUT/cells.out")"
+fi
+for cells in 2 5 x; do
+	if "$KDALITY" dt-gen "$ROOT/tests/dtgen/led.kdh" -o "$OUT/cells" --interrupt-cells "$cells" >"$OUT/cells.out" 2>&1; then
+		bad "--interrupt-cells $cells accepted"
+	elif ! grep -q "invalid value for '--interrupt-cells'" "$OUT/cells.out"; then
+		bad "--interrupt-cells $cells refused without the message: $(cat "$OUT/cells.out")"
+	else
+		echo "ok: --interrupt-cells $cells refused"
+	fi
+done
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "dt-gen check: $FAILS failed"
 	exit 1
