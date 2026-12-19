@@ -20,7 +20,15 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=${1:-$ROOT/build/ci-kernel}
 TAG=ci-kernel-v6.18-kunit
 BASE=${KDAL_CI_KERNEL_URL:-https://github.com/NguyenTrongPhuc552003/kdal/releases/download/$TAG}
-SRC_URL=${KDAL_CI_KERNEL_SRC:-https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz}
+# The source tarball and its SHA-256 from kernel.org's sha256sums.asc, the
+# value ELMOS's SDK build checks (sdk/versions.env); another URL needs its
+# own hash (docs/kernel-source-hash-20261219.md, XC-9)
+LINUX_VERSION=6.18
+LINUX_SHA256=9106a4605da9e31ff17659d958782b815f9591ab308d03b0ee21aad6c7dced4b
+SRC_URL=${KDAL_CI_KERNEL_SRC:-https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$LINUX_VERSION.tar.xz}
+if [ -n "${KDAL_CI_KERNEL_SRC:-}" ]; then
+	LINUX_SHA256=${KDAL_CI_KERNEL_SRC_SHA256:?KDAL_CI_KERNEL_SRC needs KDAL_CI_KERNEL_SRC_SHA256}
+fi
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
 cd "$WORK"
@@ -31,17 +39,25 @@ for f in SHA256SUMS Image.gz config Module.symvers kernel.release; do
 	[ -s "$f" ] || curl -fsSL -o "$f" "$BASE/$f"
 done
 sha256sum -c SHA256SUMS
+REL=$(cat kernel.release)
+case "$REL" in
+"$LINUX_VERSION".*) ;;
+*) echo "kernel.release $REL is not Linux $LINUX_VERSION, the source this script pins" >&2; exit 1 ;;
+esac
 
-if [ ! -d linux-6.18 ]; then
-	curl -fsSL "$SRC_URL" | tar -xJ
+if [ ! -d "linux-$LINUX_VERSION" ]; then
+	curl -fsSL -o "linux-$LINUX_VERSION.tar.xz" "$SRC_URL"
+	echo "$LINUX_SHA256  linux-$LINUX_VERSION.tar.xz" | sha256sum -c - ||
+		{ rm -f "linux-$LINUX_VERSION.tar.xz"; echo "kernel source: SHA-256 differs from the pin" >&2; exit 1; }
+	tar -xJf "linux-$LINUX_VERSION.tar.xz"
+	rm -f "linux-$LINUX_VERSION.tar.xz"
 fi
-KDIR=$WORK/linux-6.18
+KDIR=$WORK/linux-$LINUX_VERSION
 cp config "$KDIR/.config"
 # The release string must match the Image (the old hand-made release
 # carries "-dirty" from ELMOS's macOS host patch; the SDK kernel has none);
 # LOCALVERSION reproduces it on a clean tree.
-REL=$(cat kernel.release)
-LV=${REL#6.18.0}
+LV=${REL#"$LINUX_VERSION".0}
 make -C "$KDIR" ARCH=arm64 LLVM=1 LOCALVERSION="$LV" olddefconfig >/dev/null
 make -C "$KDIR" ARCH=arm64 LLVM=1 LOCALVERSION="$LV" modules_prepare >/dev/null
 cp Module.symvers "$KDIR/Module.symvers"
