@@ -18,4 +18,4 @@ pin).
 | Row | Check | Expected | Result |
 |---|---|---|---|
 | Q1 | `kunit-qemu.sh`'s device tree before and after (QEMU 8.2.2 virt dump) | the same `kdal.dtb` source text | holds: identical text [F, local] |
-| Q2 | CI: KUnit in QEMU | 6 suites, 42 cases pass; the demand rows E1 to E8 pass | |
+| Q2 | CI: KUnit in QEMU | 6 suites, 42 cases pass; the demand rows E1 to E8 pass | holds: run 50512259983, 6 suites and 42 cases pass, "demand: E1 to E6 hold (50 regions)" (E7 is the `kdal-demand` suite, 3 of 3; E8 the report format the same step asserts) [F] |
