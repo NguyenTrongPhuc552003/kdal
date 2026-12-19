@@ -291,11 +291,34 @@ static void dtgen_help(void)
 
 /* ── main entry ──────────────────────────────────────────────────── */
 
+/* The number after option `name` into *out, from argv[*argi] (moved on):
+ * 0, or -1 with a message when it is missing or not in [min, max]. */
+static int opt_number(int argc, char *const argv[], int *argi, const char *name,
+		      int base, unsigned long min, unsigned long max,
+		      const char *range, unsigned long *out)
+{
+	const char *v;
+
+	if (*argi >= argc) {
+		(void)fprintf(stderr, "dt-gen: missing value for '%s'\n", name);
+		return -1;
+	}
+	v = argv[*argi];
+	*argi += 1;
+	if (parse_number(v, base, out, max) || *out < min) {
+		(void)fprintf(stderr, "dt-gen: invalid value for '%s'%s\n",
+			      name, range);
+		return -1;
+	}
+	return 0;
+}
+
 /* The options into *o: 0 to go on, 1 after the help, -1 on an error.
  * argv[0] is the subcommand's name ("dt-gen"), not an input. */
 static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 {
 	int argi = 1;
+	unsigned long n;
 
 	while (argi < argc) {
 		const char *arg = argv[argi++];
@@ -311,46 +334,21 @@ static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 			}
 			o->outdir = argv[argi++];
 		} else if (strcmp(arg, "--base-addr") == 0) {
-			if (argi >= argc) {
-				fprintf(stderr,
-					"dt-gen: missing value for '--base-addr'\n");
+			if (opt_number(argc, argv, &argi, arg, 0, 0, ULONG_MAX,
+				       "", &o->base_addr))
 				return -1;
-			}
-			if (parse_number(argv[argi++], 0, &o->base_addr,
-					 ULONG_MAX)) {
-				(void)fprintf(
-					stderr,
-					"dt-gen: invalid value for '--base-addr'\n");
-				return -1;
-			}
 		} else if (strcmp(arg, "--irq") == 0) {
-			if (argi >= argc) {
-				fprintf(stderr,
-					"dt-gen: missing value for '--irq'\n");
+			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32
+			 * to 1019, so the SPI number is 0 to 987 (KD-12) */
+			if (opt_number(argc, argv, &argi, arg, 10, 0, 987,
+				       " (SPI number, 0 to 987)", &n))
 				return -1;
-			}
-			unsigned long irq;
-			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32 to
-			 * 1019, so the SPI number is 0 to 987 (KD-12) */
-			if (parse_number(argv[argi++], 10, &irq, 987)) {
-				(void)fprintf(
-					stderr,
-					"dt-gen: invalid value for '--irq' (SPI number, 0 to 987)\n");
-				return -1;
-			}
-			o->irq = (int)irq;
+			o->irq = (int)n;
 		} else if (strcmp(arg, "--interrupt-cells") == 0) {
-			unsigned long cells;
-
-			if (argi >= argc ||
-			    parse_number(argv[argi++], 10, &cells, 4) ||
-			    cells < 3) {
-				(void)fprintf(
-					stderr,
-					"dt-gen: invalid value for '--interrupt-cells' (3 or 4)\n");
+			if (opt_number(argc, argv, &argi, arg, 10, 3, 4,
+				       " (3 or 4)", &n))
 				return -1;
-			}
-			o->irq_cells = (int)cells;
+			o->irq_cells = (int)n;
 		} else if (arg[0] != '-') {
 			o->input = arg;
 		}
