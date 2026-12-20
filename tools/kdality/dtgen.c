@@ -166,12 +166,61 @@ struct dtgen_opts {
 	int irq_cells; /* the GIC's #interrupt-cells: 3, or 4 (CIX P1) */
 };
 
+/* The device node's properties: compatible, reg, status, interrupts and
+ * the register map as a comment (split out of generate_dtso, R2-K2). */
+static void write_node_props(FILE *fp, const kdal_device_node_t *dev,
+			     const struct dtgen_opts *o, const char *compatible)
+{
+	if (strcmp(compatible, "kdal,device") == 0) /* once (R2-K2) */
+		(void)fprintf(
+			fp, "                compatible = \"kdal,device\";\n");
+	else
+		(void)fprintf(
+			fp,
+			"                compatible = \"%s\", \"kdal,device\";\n",
+			compatible);
+	/* two cells each for #address-cells and #size-cells = <2> (R2-K2) */
+	(void)fprintf(fp,
+		      "                reg = <0x%llx 0x%llx 0x%llx 0x%llx>;\n",
+		      (unsigned long long)o->base_addr >> 32U,
+		      (unsigned long long)o->base_addr & 0xFFFFFFFFULL,
+		      reg_size(dev) >> 32U, reg_size(dev) & 0xFFFFFFFFULL);
+
+	/* Status */
+	(void)fprintf(fp, "                status = \"okay\";\n");
+
+	/* Interrupts if signals contain irq */
+	if (o->irq >= 0 && o->irq_cells == 4) {
+		(void)fprintf(fp,
+			      "                interrupts = <0x0 %d 0x4 0x0>; "
+			      "/* SPI, level high, no PPI partition */\n",
+			      o->irq);
+	} else if (o->irq >= 0) {
+		(void)fprintf(fp,
+			      "                interrupts = <0x0 %d 0x4>; "
+			      "/* SPI, level high */\n",
+			      o->irq);
+	}
+
+	/* Register comments */
+	if (first_reg(dev)) {
+		(void)fprintf(
+			fp, "\n                /* Register map from %s.kdh:\n",
+			dev->name);
+		for (const kdal_reg_decl_node_t *reg = first_reg(dev); reg;
+		     reg = next_reg(reg->base.next))
+			(void)fprintf(fp, "                 *   %s @ 0x%llx\n",
+				      reg->name,
+				      (unsigned long long)reg->offset);
+		(void)fprintf(fp, "                 */\n");
+	}
+}
+
 static int generate_dtso(const kdal_device_node_t *dev,
 			 const struct dtgen_opts *o, char *path,
 			 size_t path_size)
 {
 	const unsigned long base_addr = o->base_addr;
-	const int irq_num = o->irq;
 	char filename[NAME_MAX + 1];
 	char compatible[256];
 	FILE *fp;
@@ -215,49 +264,7 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	(void)fprintf(fp, "        target-path = \"/\";\n");
 	(void)fprintf(fp, "        __overlay__ {\n");
 	(void)fprintf(fp, "            %s@%lx {\n", dev->name, base_addr);
-	if (strcmp(compatible, "kdal,device") == 0) /* once (R2-K2) */
-		(void)fprintf(
-			fp, "                compatible = \"kdal,device\";\n");
-	else
-		(void)fprintf(
-			fp,
-			"                compatible = \"%s\", \"kdal,device\";\n",
-			compatible);
-	/* two cells each for #address-cells and #size-cells = <2> (R2-K2) */
-	(void)fprintf(fp,
-		      "                reg = <0x%llx 0x%llx 0x%llx 0x%llx>;\n",
-		      (unsigned long long)base_addr >> 32U,
-		      (unsigned long long)base_addr & 0xFFFFFFFFULL,
-		      reg_size(dev) >> 32U, reg_size(dev) & 0xFFFFFFFFULL);
-
-	/* Status */
-	(void)fprintf(fp, "                status = \"okay\";\n");
-
-	/* Interrupts if signals contain irq */
-	if (irq_num >= 0 && o->irq_cells == 4) {
-		(void)fprintf(fp,
-			      "                interrupts = <0x0 %d 0x4 0x0>; "
-			      "/* SPI, level high, no PPI partition */\n",
-			      irq_num);
-	} else if (irq_num >= 0) {
-		(void)fprintf(fp,
-			      "                interrupts = <0x0 %d 0x4>; "
-			      "/* SPI, level high */\n",
-			      irq_num);
-	}
-
-	/* Register comments */
-	if (first_reg(dev)) {
-		(void)fprintf(
-			fp, "\n                /* Register map from %s.kdh:\n",
-			dev->name);
-		for (const kdal_reg_decl_node_t *reg = first_reg(dev); reg;
-		     reg = next_reg(reg->base.next))
-			(void)fprintf(fp, "                 *   %s @ 0x%llx\n",
-				      reg->name,
-				      (unsigned long long)reg->offset);
-		(void)fprintf(fp, "                 */\n");
-	}
+	write_node_props(fp, dev, o, compatible);
 
 	(void)fprintf(fp, "            };\n");
 	(void)fprintf(fp, "        };\n");
