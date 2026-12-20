@@ -215,11 +215,20 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	(void)fprintf(fp, "        target-path = \"/\";\n");
 	(void)fprintf(fp, "        __overlay__ {\n");
 	(void)fprintf(fp, "            %s@%lx {\n", dev->name, base_addr);
+	if (strcmp(compatible, "kdal,device") == 0) /* once (R2-K2) */
+		(void)fprintf(
+			fp, "                compatible = \"kdal,device\";\n");
+	else
+		(void)fprintf(
+			fp,
+			"                compatible = \"%s\", \"kdal,device\";\n",
+			compatible);
+	/* two cells each for #address-cells and #size-cells = <2> (R2-K2) */
 	(void)fprintf(fp,
-		      "                compatible = \"%s\", \"kdal,device\";\n",
-		      compatible);
-	(void)fprintf(fp, "                reg = <0x0 0x%lx 0x0 0x%llx>;\n",
-		      base_addr, reg_size(dev));
+		      "                reg = <0x%llx 0x%llx 0x%llx 0x%llx>;\n",
+		      (unsigned long long)base_addr >> 32U,
+		      (unsigned long long)base_addr & 0xFFFFFFFFULL,
+		      reg_size(dev) >> 32U, reg_size(dev) & 0xFFFFFFFFULL);
 
 	/* Status */
 	(void)fprintf(fp, "                status = \"okay\";\n");

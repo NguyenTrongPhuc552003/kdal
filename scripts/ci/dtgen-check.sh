@@ -118,6 +118,23 @@ for cells in 2 5 x; do
 	fi
 done
 
+# R2-K2 (docs/r2-minors-20261220.md): a base above 4 GiB in two cells; a
+# kdal,device compatible written once
+if "$KDALITY" dt-gen "$ROOT/tests/dtgen/led.kdh" -o "$OUT/high" --base-addr 0x100000000 >"$OUT/high.out" 2>&1 &&
+	grep -q "reg = <0x1 0x0 0x0 0x100>;" "$OUT/high/led.dtso" &&
+	{ ! command -v dtc >/dev/null || dtc -q -@ -I dts -O dtb -o "$OUT/high/led.dtbo" "$OUT/high/led.dtso"; }; then
+	echo "ok: a base above 4 GiB in two cells"
+else
+	bad "--base-addr 0x100000000: $(cat "$OUT/high.out"; grep reg "$OUT/high/led.dtso" 2>/dev/null)"
+fi
+sed 's/compatible "example,led-gpio";/compatible "kdal,device";/' "$ROOT/tests/dtgen/led.kdh" >"$OUT/plain.kdh"
+if "$KDALITY" dt-gen "$OUT/plain.kdh" -o "$OUT/plain" >"$OUT/plain.out" 2>&1 &&
+	grep -q 'compatible = "kdal,device";' "$OUT/plain/led.dtso"; then
+	echo "ok: a kdal,device compatible written once"
+else
+	bad "kdal,device compatible: $(cat "$OUT/plain.out"; grep compatible "$OUT/plain/led.dtso" 2>/dev/null)"
+fi
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "dt-gen check: $FAILS failed"
 	exit 1

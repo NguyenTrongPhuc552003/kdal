@@ -66,3 +66,6 @@ codeql-results.sarif
 /build-gate/
 /build-deep/
 /build-fuzz/
+
+# Python bytecode (R2-X3)
+__pycache__/

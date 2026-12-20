@@ -32,9 +32,13 @@ obj-m += kdal.o
 # command line (make CONFIG_KDAL_QEMU_BACKEND=n CONFIG_KDAL_EXAMPLE_DRIVERS=n);
 # the C code sees KDAL_QEMU_BACKEND and KDAL_EXAMPLE_DRIVERS
 # (docs/optional-backend-20261219.md). The example drivers take their
-# rings from the QEMU backend, so they need it.
+# rings from the QEMU backend, so they need it. In tree, Kconfig defines
+# CONFIG_KDAL and leaves an option set to n undefined: no defaults there
+# (R2-K1, docs/r2-minors-20261220.md).
+ifndef CONFIG_KDAL
 CONFIG_KDAL_QEMU_BACKEND ?= y
 CONFIG_KDAL_EXAMPLE_DRIVERS ?= y
+endif
 ifeq ($(CONFIG_KDAL_EXAMPLE_DRIVERS),y)
 ifneq ($(CONFIG_KDAL_QEMU_BACKEND),y)
 $(error CONFIG_KDAL_EXAMPLE_DRIVERS=y needs CONFIG_KDAL_QEMU_BACKEND=y)
