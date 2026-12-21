@@ -19,6 +19,13 @@ on:
 permissions:
   contents: read
 
+# bash, not GitHub's default `bash -e {0}`: with `shell: bash` a step runs
+# under `-eo pipefail`, so a failing command before a pipe fails the step
+# (A3-X1, the audit of 2026-12-21)
+defaults:
+  run:
+    shell: bash
+
 jobs:
   gate:
     name: every version string says it, the tag is new, the tests pass
@@ -188,7 +195,7 @@ jobs:
           id=
           for _ in $(seq 10); do
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | head -1)
+              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p)
             [ -n "$id" ] && break
             sleep 3
           done
