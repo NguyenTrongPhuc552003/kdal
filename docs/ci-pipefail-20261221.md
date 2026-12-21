@@ -25,6 +25,6 @@ step on SIGPIPE, so they read everything: `grep -q` becomes
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| P1 | the scan (every step with a pipe outside a quoted string, shell not bash, no `pipefail`) | 0 steps, from 33 | |
-| P2 | the pull request's CI, and the scheduled workflows dispatched on the branch where they publish nothing (weekly deep; HAVEN's campaign controls and board kit without publishing) | pass as on `main` | |
-| P3 | the release, SDK, try, R1 and demo workflows (they publish) | checked by reading; first real run after the merge watched | |
+| P1 | the scan (every step with a pipe outside a quoted string, shell not bash, no `pipefail`) | 0 steps, from 33 | holds: 0 [F] |
+| P2 | the pull request's CI, and the scheduled workflows dispatched on the branch where they publish nothing (weekly deep; HAVEN's campaign controls and board kit without publishing) | pass as on `main` | holds: ci 50830018935 and weekly deep 50829082188 pass [F] |
+| P3 | the release, SDK, try, R1 and demo workflows (they publish) | checked by reading; first real run after the merge watched | open until then |
