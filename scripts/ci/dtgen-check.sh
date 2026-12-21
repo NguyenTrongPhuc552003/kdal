@@ -135,6 +135,32 @@ else
 	bad "kdal,device compatible: $(cat "$OUT/plain.out"; grep compatible "$OUT/plain/led.dtso" 2>/dev/null)"
 fi
 
+# A3-K5 (docs/a3-minors-20261221.md, M3): a register counts its own bytes;
+# an end past 2^64 is refused
+cat >"$OUT/wide.kdh" <<'EOF'
+kdal_version: "0.1";
+device class Wide {
+    registers {
+        CTRL : u32 @ 0x000 rw;
+        CNT  : u64 @ 0xff8 ro;
+    }
+}
+EOF
+if "$KDALITY" dt-gen "$OUT/wide.kdh" -o "$OUT/wide" >"$OUT/wide.out" 2>&1 &&
+	grep -q "reg = <0x0 0x[0-9a-f]* 0x0 0x1000>;" "$OUT/wide/Wide.dtso"; then
+	echo "ok: a u64 at 0xff8 gives reg size 0x1000"
+else
+	bad "u64 at 0xff8: $(cat "$OUT/wide.out"; grep reg "$OUT/wide/Wide.dtso" 2>/dev/null)"
+fi
+sed 's/u64 @ 0xff8/u64 @ 0xfffffffffffffffc/' "$OUT/wide.kdh" >"$OUT/end.kdh"
+if "$KDALITY" dt-gen "$OUT/end.kdh" -o "$OUT/end" >"$OUT/end.out" 2>&1; then
+	bad "dt-gen accepted a register that ends past 2^64"
+elif grep -q "ends past 2^64" "$OUT/end.out"; then
+	echo "ok: a register that ends past 2^64 is refused"
+else
+	bad "a register past 2^64 refused without the message: $(cat "$OUT/end.out")"
+fi
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "dt-gen check: $FAILS failed"
 	exit 1

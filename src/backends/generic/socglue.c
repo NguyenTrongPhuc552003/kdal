@@ -36,16 +36,25 @@ int kdal_soc_glue_init(void)
 		return 0;
 	}
 
+	/*
+	 * The clock is optional: none (-ENOENT) is fine, and a provider not
+	 * bound yet (-EPROBE_DEFER) cannot be waited for from a module init,
+	 * so the load goes on without it and says so. A clock that exists
+	 * but does not enable is still an error (A3-K4, KD-10,
+	 * docs/a3-minors-20261221.md).
+	 */
 	soc_peri_clk = of_clk_get(soc_np, 0);
 	if (IS_ERR(soc_peri_clk)) {
 		ret = PTR_ERR(soc_peri_clk);
 		soc_peri_clk = NULL;
-		goto err_put_node;
+		if (ret != -ENOENT)
+			pr_warn("kdal: SoC glue: clock not available (%d); going on without it\n",
+				ret);
+	} else {
+		ret = clk_prepare_enable(soc_peri_clk);
+		if (ret)
+			goto err_put_clk;
 	}
-
-	ret = clk_prepare_enable(soc_peri_clk);
-	if (ret)
-		goto err_put_clk;
 
 	soc_reset = of_reset_control_get(soc_np, NULL);
 	if (IS_ERR(soc_reset)) {
@@ -55,13 +64,13 @@ int kdal_soc_glue_init(void)
 		reset_control_deassert(soc_reset);
 	}
 
-	pr_info("kdal: SoC glue initialised (clk + reset)\n");
+	pr_info("kdal: SoC glue initialised (clock %s, reset %s)\n",
+		soc_peri_clk ? "on" : "none", soc_reset ? "deasserted" : "none");
 	return 0;
 
 err_put_clk:
 	clk_put(soc_peri_clk);
 	soc_peri_clk = NULL;
-err_put_node:
 	of_node_put(soc_np);
 	soc_np = NULL;
 	return ret;

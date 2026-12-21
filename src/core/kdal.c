@@ -3,8 +3,8 @@
  * KDAL core lifecycle, driver attachment, and subsystem orchestration.
  *
  * This file is the bootstrapping centre of KDAL.  It initialises the
- * char-device control surface, the debugfs diagnostic tree, then
- * brings up backends and their dependent drivers in the correct order.
+ * debugfs diagnostic tree, brings up backends and their dependent
+ * drivers, and registers the char-device control surface last.
  */
 
 #include <linux/errno.h>
@@ -57,23 +57,18 @@ int kdal_core_init(void)
 {
 	int ret;
 
-	/* 1. chardev (/dev/kdal) */
-	ret = kdal_chardev_init();
+	/* 1. debugfs (/sys/kernel/debug/kdal) */
+	ret = kdal_debugfs_init();
 	if (ret)
 		return ret;
 
-	/* 2. debugfs (/sys/kernel/debug/kdal) */
-	ret = kdal_debugfs_init();
-	if (ret)
-		goto err_chardev;
-
-	/* 3. backends */
+	/* 2. backends */
 	ret = kdal_qemu_backend_init();
 	if (ret)
 		goto err_debugfs;
 
 	/*
-	 * 3b. generic platform backend: SoC glue, then devices described in
+	 * 2b. generic platform backend: SoC glue, then devices described in
 	 * the device tree ("kdal,device" nodes). Before the KDAL audit (K15)
 	 * none of this was called, so DT devices never appeared.
 	 */
@@ -87,7 +82,7 @@ int kdal_core_init(void)
 	if (ret)
 		goto err_platdev;
 
-	/* 4. drivers – order does not matter; each driver discovers its
+	/* 3. drivers – order does not matter; each driver discovers its
 	 *    backend via kdal_find_backend(). */
 	ret = kdal_uart_driver_init();
 	if (ret)
@@ -105,8 +100,19 @@ int kdal_core_init(void)
 	if (ret)
 		goto err_spi;
 
+	/*
+	 * 4. chardev (/dev/kdal) last: once registered, userspace can open
+	 * it, and a module whose init fails is freed even with a file open
+	 * (A3-K3, docs/a3-minors-20261221.md).
+	 */
+	ret = kdal_chardev_init();
+	if (ret)
+		goto err_gpu;
+
 	return 0;
 
+err_gpu:
+	kdal_gpu_driver_exit();
 err_spi:
 	kdal_spi_driver_exit();
 err_i2c:
@@ -123,13 +129,13 @@ err_qemu:
 	kdal_qemu_backend_exit();
 err_debugfs:
 	kdal_debugfs_exit();
-err_chardev:
-	kdal_chardev_exit();
 	return ret;
 }
 
 void kdal_core_exit(void)
 {
+	/* the reverse of kdal_core_init: /dev/kdal goes first */
+	kdal_chardev_exit();
 	kdal_gpu_driver_exit();
 	kdal_spi_driver_exit();
 	kdal_i2c_driver_exit();
@@ -139,6 +145,5 @@ void kdal_core_exit(void)
 	kdal_soc_glue_exit();
 	kdal_qemu_backend_exit();
 	kdal_debugfs_exit();
-	kdal_chardev_exit();
 	kdal_event_shutdown();
 }

@@ -8,6 +8,7 @@
  */
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -204,50 +205,94 @@ static void lx_lex_ident(lexer_t *lx)
 		t->v.bval = (tt == TOK_BOOL_TRUE) ? 1 : 0;
 }
 
-static void lx_lex_number(lexer_t *lx)
+/* A number's form: its token type, base and prefix length ("0x", "0b"). */
+struct lx_radix {
+	kdal_tok_t type;
+	unsigned int base;
+	size_t prefix;
+};
+
+static const struct lx_radix lx_hex = { TOK_HEX, 16, 2 };
+static const struct lx_radix lx_bin = { TOK_BINLIT, 2, 2 };
+static const struct lx_radix lx_dec = { TOK_INT, 10, 0 };
+
+/* The value of digit @c in @r's base, or -1 when it is not one. */
+static int lx_digit_value(char c, const struct lx_radix *r)
+{
+	int d;
+
+	if (c >= '0' && c <= '9')
+		d = c - '0';
+	else if (c >= 'a' && c <= 'f')
+		d = c - 'a' + 10;
+	else if (c >= 'A' && c <= 'F')
+		d = c - 'A' + 10;
+	else
+		return -1;
+	return (unsigned int)d < r->base ? d : -1;
+}
+
+/* The value of @n digits into @out; NULL, or why it has none. */
+static const char *lx_digits(const char *s, size_t n, const struct lx_radix *r,
+			     unsigned long long *out)
+{
+	unsigned long long v = 0;
+
+	if (n == 0)
+		return "number prefix without digits";
+	for (size_t i = 0; i < n; i++) {
+		unsigned int d = (unsigned int)lx_digit_value(s[i], r);
+
+		if (v > (ULLONG_MAX - d) / r->base)
+			return "integer literal out of range (64 bits at most)";
+		v = v * r->base + d;
+	}
+	*out = v;
+	return NULL;
+}
+
+/*
+ * A number: the prefix, then digits of the base. The value is read from
+ * the token's own digits, all 64 bits of it; no digits or a value past 64
+ * bits is an error (A3-K6, docs/a3-minors-20261221.md). strtoll saturated
+ * at LLONG_MAX and, after a bare "0x", read whatever followed.
+ */
+static void lx_lex_radix(lexer_t *lx, const struct lx_radix *r)
 {
 	int sline = lx->line, scol = lx->col;
+	size_t start = lx->pos;
+	size_t digits;
+	unsigned long long v = 0;
+	const char *why;
+	kdal_token_t *t;
+
+	for (size_t i = 0; i < r->prefix; i++)
+		lx_advance(lx);
+	digits = lx->pos;
+	while (lx_digit_value(lx_cur(lx), r) >= 0)
+		lx_advance(lx);
+	t = lx_emit(lx, r->type, lx->src + start, lx->pos - start, sline, scol);
+	why = lx_digits(lx->src + digits, lx->pos - digits, r, &v);
+	if (why) {
+		kdal_error(lx->filename, sline, scol, "%s", why);
+		lx->had_error = 1;
+	} else if (t) {
+		/* two's complement: a u64 above LLONG_MAX keeps its bits */
+		t->v.ival = (long long)v;
+	}
+}
+
+static void lx_lex_number(lexer_t *lx)
+{
 	char c0 = lx_cur(lx);
 	char c1 = lx_peek(lx, 1);
 
-	if (c0 == '0' && (c1 == 'x' || c1 == 'X')) {
-		/* Hex */
-		size_t start = lx->pos;
-		lx_advance(lx);
-		lx_advance(lx); /* 0x */
-		while (isxdigit((unsigned char)lx_cur(lx)))
-			lx_advance(lx);
-		size_t len = lx->pos - start;
-		kdal_token_t *t =
-			lx_emit(lx, TOK_HEX, lx->src + start, len, sline, scol);
-		if (t)
-			t->v.ival = (long long)strtoll(lx->src + start + 2,
-						       NULL, 16);
-	} else if (c0 == '0' && (c1 == 'b' || c1 == 'B')) {
-		/* Binary */
-		size_t start = lx->pos;
-		lx_advance(lx);
-		lx_advance(lx); /* 0b */
-		while (lx_cur(lx) == '0' || lx_cur(lx) == '1')
-			lx_advance(lx);
-		size_t len = lx->pos - start;
-		kdal_token_t *t = lx_emit(lx, TOK_BINLIT, lx->src + start, len,
-					  sline, scol);
-		if (t)
-			t->v.ival = (long long)strtoll(lx->src + start + 2,
-						       NULL, 2);
-	} else {
-		/* Decimal */
-		size_t start = lx->pos;
-		while (isdigit((unsigned char)lx_cur(lx)))
-			lx_advance(lx);
-		size_t len = lx->pos - start;
-		kdal_token_t *t =
-			lx_emit(lx, TOK_INT, lx->src + start, len, sline, scol);
-		if (t)
-			t->v.ival =
-				(long long)strtoll(lx->src + start, NULL, 10);
-	}
+	if (c0 == '0' && (c1 == 'x' || c1 == 'X'))
+		lx_lex_radix(lx, &lx_hex);
+	else if (c0 == '0' && (c1 == 'b' || c1 == 'B'))
+		lx_lex_radix(lx, &lx_bin);
+	else
+		lx_lex_radix(lx, &lx_dec);
 }
 
 static void lx_lex_string(lexer_t *lx)

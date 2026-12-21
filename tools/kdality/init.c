@@ -34,43 +34,47 @@ static int write_file(const char *dir, const char *filename,
 	FILE *fp;
 
 	if (!realpath(dir, resolved_dir)) {
-		fprintf(stderr, "cannot resolve directory %s: %s\n", dir,
-			strerror(errno));
+		(void)fprintf(stderr, "cannot resolve directory %s: %s\n", dir,
+			      strerror(errno));
 		return -1;
 	}
 
 	if (snprintf(path, sizeof(path), "%s/%s", resolved_dir, filename) >=
 	    (int)sizeof(path)) {
-		fprintf(stderr, "cannot create %s/%s: path too long\n",
-			resolved_dir, filename);
+		(void)fprintf(stderr, "cannot create %s/%s: path too long\n",
+			      resolved_dir, filename);
 		return -1;
 	}
 
 	dirfd = open(resolved_dir, O_RDONLY | O_DIRECTORY);
 	if (dirfd < 0) {
-		fprintf(stderr, "cannot open %s: %s\n", resolved_dir,
-			strerror(errno));
+		(void)fprintf(stderr, "cannot open %s: %s\n", resolved_dir,
+			      strerror(errno));
 		return -1;
 	}
 
-	fd = openat(dirfd, filename, O_WRONLY | O_CREAT | O_TRUNC,
+	/* never over an existing file (A3-K8, docs/a3-minors-20261221.md) */
+	fd = openat(dirfd, filename, O_WRONLY | O_CREAT | O_EXCL,
 		    S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 	close(dirfd);
 	if (fd < 0) {
-		fprintf(stderr, "cannot create %s: %s\n", path,
-			strerror(errno));
+		(void)fprintf(stderr, "cannot create %s: %s\n", path,
+			      strerror(errno));
 		return -1;
 	}
 
 	fp = fdopen(fd, "w");
 	if (!fp) {
 		close(fd);
-		fprintf(stderr, "cannot create %s: %s\n", path,
-			strerror(errno));
+		(void)fprintf(stderr, "cannot create %s: %s\n", path,
+			      strerror(errno));
 		return -1;
 	}
-	fputs(content, fp);
-	fclose(fp);
+	if (fputs(content, fp) < 0 || fclose(fp) != 0) {
+		(void)fprintf(stderr, "cannot write %s: %s\n", path,
+			      strerror(errno));
+		return -1;
+	}
 	return 0;
 }
 
@@ -86,18 +90,39 @@ static int is_valid_class(const char *cls)
 	return 0;
 }
 
+/* The first of the project's four files that already exists in @name/, or
+ * NULL; init writes none of them then (A3-K8). */
+static const char *existing_file(const char *name)
+{
+	static char path[PATH_MAX];
+	/* "<name>.kdh", "<name>_driver.kdc", then two fixed names */
+	static const char *const file[] = { ".kdh", "_driver.kdc", "Makefile",
+					    "README.md" };
+
+	for (size_t i = 0; i < sizeof(file) / sizeof(file[0]); i++) {
+		(void)snprintf(path, sizeof(path), "%s/%s%s", name,
+			       i < 2 ? name : "", file[i]);
+		if (access(path, F_OK) == 0)
+			return path;
+	}
+	return NULL;
+}
+
+static int is_ascii_letter(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+/* A C identifier of 64 characters at most: the file names built from it
+ * must fit (A3-K8). */
 static int is_valid_name(const char *name)
 {
-	if (!name || !name[0])
+	if (!name || !is_ascii_letter(name[0]) || strlen(name) > 64)
 		return 0;
-	/* Must start with letter, contain only alnum and underscore */
-	if (!((name[0] >= 'a' && name[0] <= 'z') ||
-	      (name[0] >= 'A' && name[0] <= 'Z')))
-		return 0;
+	/* only letters, digits and underscores after the first letter */
 	for (int i = 1; name[i]; i++) {
 		char c = name[i];
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		      (c >= '0' && c <= '9') || c == '_'))
+		if (!is_ascii_letter(c) && !(c >= '0' && c <= '9') && c != '_')
 			return 0;
 	}
 	return 1;
@@ -107,7 +132,8 @@ static int is_valid_name(const char *name)
 
 static void init_help(void)
 {
-	fprintf(stderr,
+	(void)fprintf(
+		stderr,
 		"Usage: kdality init <name> [options]\n\n"
 		"Scaffold a new KDAL driver project.\n\n"
 		"Options:\n"
@@ -134,6 +160,7 @@ int kdality_init(int argc, char *const argv[])
 	const char *vendor = "example";
 	char buf[4096];
 	char filename[256];
+	const char *existing;
 	int argi = 1; /* argv[0] is the subcommand's name */
 
 	/* Parse args */
@@ -145,14 +172,16 @@ int kdality_init(int argc, char *const argv[])
 			return 0;
 		} else if (strcmp(arg, "--class") == 0) {
 			if (argi >= argc) {
-				fprintf(stderr,
+				(void)fprintf(
+					stderr,
 					"kdality init: missing value for '--class'\n");
 				return 1;
 			}
 			class = argv[argi++];
 		} else if (strcmp(arg, "--vendor") == 0) {
 			if (argi >= argc) {
-				fprintf(stderr,
+				(void)fprintf(
+					stderr,
 					"kdality init: missing value for '--vendor'\n");
 				return 1;
 			}
@@ -176,30 +205,44 @@ int kdality_init(int argc, char *const argv[])
 	}
 
 	if (!name) {
-		fprintf(stderr, "kdality init: project name required\n\n");
+		(void)fprintf(stderr,
+			      "kdality init: project name required\n\n");
 		init_help();
 		return 1;
 	}
 
 	if (!is_valid_name(name)) {
-		fprintf(stderr,
+		(void)fprintf(
+			stderr,
 			"kdality init: invalid name '%s' "
-			"(must start with a letter, contain only [a-zA-Z0-9_])\n",
+			"(must start with a letter, contain only [a-zA-Z0-9_], "
+			"64 characters at most)\n",
 			name);
 		return 1;
 	}
 
 	if (!is_valid_class(class)) {
-		fprintf(stderr,
-			"kdality init: unknown class '%s'\n"
-			"Valid classes: uart, i2c, spi, gpio, gpu, npu\n",
-			class);
+		(void)fprintf(stderr,
+			      "kdality init: unknown class '%s'\n"
+			      "Valid classes: uart, i2c, spi, gpio, gpu, npu\n",
+			      class);
+		return 1;
+	}
+
+	existing = existing_file(name);
+	if (existing) {
+		(void)fprintf(
+			stderr,
+			"kdality init: '%s' already exists; not overwriting "
+			"(choose another name or move it away)\n",
+			existing);
 		return 1;
 	}
 
 	/* Create project directory */
 	if (mkdir(name, 0755) != 0 && errno != EEXIST) {
-		fprintf(stderr,
+		(void)fprintf(
+			stderr,
 			"kdality init: cannot create directory '%s': %s\n",
 			name, strerror(errno));
 		return 1;

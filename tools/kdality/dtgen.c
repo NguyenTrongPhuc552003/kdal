@@ -128,16 +128,36 @@ static const kdal_reg_decl_node_t *first_reg(const kdal_device_node_t *dev)
 	return dev->registers ? next_reg(dev->registers->child) : NULL;
 }
 
-/* The overlay's reg size: the highest register offset plus 4, at least
- * 0x100. One function, so the file and the summary agree. */
+/* A register's bytes: its width, or for a bitfield 4, 8 when a member uses
+ * bit 32 or above (A3-K5, docs/a3-minors-20261221.md). */
+static unsigned int reg_bytes(const kdal_reg_decl_node_t *reg)
+{
+	if (reg->width > 0)
+		return (unsigned int)reg->width / 8U;
+	for (const kdal_ast_t *m = reg->members; m; m = m->next) {
+		const kdal_bf_member_node_t *bf =
+			(const kdal_bf_member_node_t *)m;
+		if (bf->bit_lo >= 32 || bf->bit_hi >= 32)
+			return 8;
+	}
+	return 4;
+}
+
+/* The overlay's reg size: the end of the last register (its offset plus
+ * its bytes), at least 0x100; 0 when an end does not fit in 64 bits. One
+ * function, so the file and the summary agree. */
 static unsigned long long reg_size(const kdal_device_node_t *dev)
 {
 	unsigned long long size = 0x100;
 
 	for (const kdal_reg_decl_node_t *reg = first_reg(dev); reg;
 	     reg = next_reg(reg->base.next)) {
-		if (reg->offset + 4 > size)
-			size = reg->offset + 4;
+		unsigned int bytes = reg_bytes(reg);
+
+		if (reg->offset > UINT64_MAX - bytes)
+			return 0;
+		if (reg->offset + bytes > size)
+			size = reg->offset + bytes;
 	}
 	return size;
 }
@@ -229,6 +249,12 @@ static int generate_dtso(const kdal_device_node_t *dev,
 	if (!is_safe_name(dev->name)) {
 		(void)fprintf(stderr, "dt-gen: invalid device name '%s'\n",
 			      dev->name ? dev->name : "");
+		return -1;
+	}
+	if (reg_size(dev) == 0) {
+		(void)fprintf(stderr,
+			      "dt-gen: a register of '%s' ends past 2^64\n",
+			      dev->name);
 		return -1;
 	}
 	if (snprintf(filename, sizeof(filename), "%s.dtso", dev->name) >=
