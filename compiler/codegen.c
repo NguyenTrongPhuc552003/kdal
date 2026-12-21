@@ -71,14 +71,14 @@ static void w_indent(writer_t *w)
 		fprintf(w->fp, "\t");
 }
 
-#define W(w, ...)                              \
-	do {                                   \
-		w_indent(w);                   \
-		fprintf((w)->fp, __VA_ARGS__); \
+#define W(w, ...)                                    \
+	do {                                         \
+		w_indent(w);                         \
+		(void)fprintf((w)->fp, __VA_ARGS__); \
 	} while (0)
-#define WR(w, ...)                             \
-	do {                                   \
-		fprintf((w)->fp, __VA_ARGS__); \
+#define WR(w, ...)                                   \
+	do {                                         \
+		(void)fprintf((w)->fp, __VA_ARGS__); \
 	} while (0) /* raw */
 
 /* ── Expression emitter ──────────────────────────────────────────── */
