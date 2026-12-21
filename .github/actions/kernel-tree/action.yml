@@ -18,7 +18,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: oras-project/setup-oras@v2
+    - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2 (A3-E14)
     - name: Pull the pinned ELMOS SDK kernel (private package)
       shell: bash
       env:
