@@ -214,7 +214,8 @@ verify_sha256() {
 		return 2
 	fi
 
-	_expected="$(grep "$_filename" "$_sums_file" | head -1 | awk '{print $1}')"
+	# the line naming exactly this file (A3-K2)
+	_expected="$(awk -v f="$_filename" '$2 == f || $2 == "*" f { print $1; exit }' "$_sums_file")"
 	rm -f "$_sums_file"
 
 	if [ -z "$_expected" ]; then
@@ -233,6 +234,30 @@ verify_sha256() {
 		err "  Got:      ${_actual}"
 		return 1
 	fi
+}
+
+# Whether the archive may be installed: 0 when its SHA-256 matches; 1 on a
+# mismatch, and also when it cannot be checked (no SHA256SUMS, no entry, no
+# hash tool) unless KDALUP_ALLOW_UNVERIFIED=1 (A3-K2,
+# docs/a3-majors-20261221.md).
+archive_verified() {
+	_ret=0
+	verify_sha256 "$1" "$2" || _ret=$?
+	case "$_ret" in
+	0) return 0 ;;
+	1)
+		err "Aborting install due to checksum mismatch."
+		return 1
+		;;
+	*)
+		if [ "${KDALUP_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+			warn "Installing without an integrity check (KDALUP_ALLOW_UNVERIFIED=1)"
+			return 0
+		fi
+		err "Cannot verify the download; set KDALUP_ALLOW_UNVERIFIED=1 to install it anyway."
+		return 1
+		;;
+	esac
 }
 
 # ── Shell profile detection ──────────────────────────────────────────
@@ -347,14 +372,9 @@ cmd_install() {
 	fi
 
 	# Verify integrity
-	if ! verify_sha256 "$_archive" "$_version"; then
-		_ret=$?
-		if [ "$_ret" -eq 1 ]; then
-			err "Aborting install due to checksum mismatch."
-			rm -rf "$_tmpdir"
-			exit 1
-		fi
-		# _ret == 2 means no checksums available, continue
+	if ! archive_verified "$_archive" "$_version"; then
+		rm -rf "$_tmpdir"
+		exit 1
 	fi
 
 	info "Extracting to ${KDAL_HOME}..."
@@ -736,4 +756,5 @@ main() {
 	esac
 }
 
-main "$@"
+# KDALUP_NO_MAIN=1: define the functions only (scripts/e2e/test_kdalup_verify.sh)
+[ "${KDALUP_NO_MAIN:-0}" = "1" ] || main "$@"

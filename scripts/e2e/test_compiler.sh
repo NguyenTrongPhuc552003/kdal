@@ -160,6 +160,18 @@ if [ -x "$KDALITY" ]; then
 		break
 	done
 
+	# A3-K1 (docs/a3-majors-20261221.md): an import path longer than lint's
+	# buffer is an E002, not a stack overflow
+	_long="$(mktemp -d)"
+	printf 'import "%s.kdh";\n' "$(printf '%02000d' 0 | tr 0 A)" >"$_long/long.kdc"
+	"$KDALITY" lint "$_long/long.kdc" >"$_long/out" 2>&1 || true
+	if grep -q "E002: import path too long" "$_long/out"; then
+		e2e_pass "kdality lint: a 2000-character import is E002"
+	else
+		e2e_fail "kdality lint: a 2000-character import: $(head -3 "$_long/out")"
+	fi
+	rm -rf "$_long"
+
 	# simulate subcommand (just check it doesn't crash on --help)
 	assert_cmd_output "kdality simulate -h" "Usage\|simulate\|help" \
 		"$KDALITY" simulate -h
