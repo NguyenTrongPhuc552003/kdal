@@ -14,7 +14,9 @@
 # (MMIO 0x9030000, SPI 7 = INTID 39) and test nodes with several reg
 # entries, interrupts and IOMMUs, some disabled, so the run also checks the
 # resource demand KDAL reports for every enabled node (debugfs "demand",
-# FF-A vocabulary; docs/open-findings-20261217.md, E1 to E8).
+# FF-A vocabulary; docs/open-findings-20261217.md, E1 to E8). A
+# "kdal,soc-glue" node names a clock no driver provides, so the SoC glue
+# meets -EPROBE_DEFER at load (A3-K4, docs/a3-minors-20261221.md).
 # Exit 0 only if every expected suite ran and no case failed.
 set -euo pipefail
 
@@ -81,6 +83,17 @@ node = f"""
 		interrupts = <0x00 106 0x04>;
 	};
 
+	kdal-clk-absent {
+		compatible = "kdal,test-clock";
+		#clock-cells = <0>;
+		phandle = <0x9003>;
+	};
+
+	kdal-soc-glue {
+		compatible = "kdal,soc-glue";
+		clocks = <0x9003>;
+	};
+
 	kdal-offbus {
 		compatible = "simple-bus";
 		status = "disabled";
@@ -104,27 +117,31 @@ timeout 300 qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
 	-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/console.raw" 2>&1 || true
 tr -d '\r' <"$OUT/console.raw" >"$OUT/console.log"
 
-echo "== results"
-fail=0
-for s in $SUITES; do
-	# KTAP: "    # Subtest: <suite>" ... "# Totals: pass:N fail:N skip:N total:N"
-	totals=$(awk -v s="$s" '
-		$0 ~ "# Subtest: "s"$" { in_s = 1 }
-		in_s && /# Totals:/ { sub(/.*# Totals: /, ""); print; exit }' "$OUT/console.log")
-	if [ -z "$totals" ]; then
-		echo "MISSING $s"
-		fail=1
-		continue
-	fi
-	echo "$s: $totals"
-	case "$totals" in
-	*"fail:0 "*) ;;
-	*) fail=1 ;;
-	esac
-done
-# the report's own lines, tagged (scripts/ci/demand-extract.py)
-python3 "$ROOT/scripts/ci/demand-extract.py" "$OUT/console.log" "$OUT/demand.json" || true
-if python3 - "$OUT/demand.json" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
+# check_boot LOG JSON: every check of a boot, the same for the first boot
+# and each stress boot (A3-K9, docs/a3-minors-20261221.md); sets fail=1 on
+# any failure
+check_boot() {
+	log=$1
+	json=$2
+	for s in $SUITES; do
+		# KTAP: "    # Subtest: <suite>" ... "# Totals: pass:N fail:N skip:N total:N"
+		totals=$(awk -v s="$s" '
+			$0 ~ "# Subtest: "s"$" { in_s = 1 }
+			in_s && /# Totals:/ { sub(/.*# Totals: /, ""); print; exit }' "$log")
+		if [ -z "$totals" ]; then
+			echo "MISSING $s"
+			fail=1
+			continue
+		fi
+		echo "$s: $totals"
+		case "$totals" in
+		*"fail:0 "*) ;;
+		*) fail=1 ;;
+		esac
+	done
+	# the report's own lines, tagged (scripts/ci/demand-extract.py)
+	python3 "$ROOT/scripts/ci/demand-extract.py" "$log" "$json" || true
+	if python3 - "$json" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 t = json.load(open(sys.argv[2]))
@@ -168,27 +185,48 @@ r = one("kdal-multi@c100000", 2)
 assert r["pages-count"] == 0 and r["smmu-id"] == 1 and r["stream-ids"] == [5], r
 print(f"demand: E1 to E6 hold ({len(regs)} regions)")
 PY
-then :; else echo "demand: FAIL ($OUT/demand.json)"; fail=1; fi
-grep -E "not ok [0-9]+ test_" "$OUT/console.log" || true
-grep -E "Oops|BUG:|KDAL-CI:" "$OUT/console.log" || true
-# /dev/kdal root only (KD-09, docs/open-findings-20261219.md, A1)
-if grep -q "KDAL-CI: /dev/kdal mode 020600" "$OUT/console.log"; then
-	echo "devnode: A1 holds (crw-------)"
-else
-	echo "devnode: FAIL ($(grep -o 'KDAL-CI: [a-z/ ]*dev[a-z/ ]*[0-9]*' "$OUT/console.log" | head -1))"
-	fail=1
-fi
-# a report cut by the init program's buffer or by a kernel log record (KD-06)
-if grep -q "KDAL-CI: demand" "$OUT/console.log"; then
-	echo "demand: FAIL (truncated report or line)"
-	fail=1
-fi
-# a kernel Oops, BUG, warning (it prints a call trace) or panic fails the
-# job, even after the KUnit totals (KD-08)
-if grep -qE "Oops|BUG:|Call trace:|Kernel panic" "$OUT/console.log"; then
-	echo "kernel: FAIL (Oops, BUG, call trace or panic in $OUT/console.log)"
-	fail=1
-fi
+	then :; else echo "demand: FAIL ($json)"; fail=1; fi
+	grep -E "not ok [0-9]+ test_" "$log" || true
+	grep -E "Oops|BUG:|KDAL-CI:" "$log" || true
+	# /dev/kdal root only (KD-09, docs/open-findings-20261219.md, A1)
+	if grep -q "KDAL-CI: /dev/kdal mode 020600" "$log"; then
+		echo "devnode: A1 holds (crw-------)"
+	else
+		echo "devnode: FAIL ($(grep -o 'KDAL-CI: [a-z/ ]*dev[a-z/ ]*[0-9]*' "$log" | head -1))"
+		fail=1
+	fi
+	# a report cut by the init program's buffer or by a kernel log record (KD-06)
+	if grep -q "KDAL-CI: demand" "$log"; then
+		echo "demand: FAIL (truncated report or line)"
+		fail=1
+	fi
+	# a kernel Oops, BUG, warning (it prints a call trace) or panic fails the
+	# job, even after the KUnit totals (KD-08)
+	if grep -qE "Oops|BUG:|Call trace:|Kernel panic" "$log"; then
+		echo "kernel: FAIL (Oops, BUG, call trace or panic in $log)"
+		fail=1
+	fi
+	# /dev/kdal comes up last, after every driver (A3-K3, M1)
+	gpu=$(grep -m1 -n "kdal: gpu driver registered" "$log" | cut -d: -f1 || true)
+	dev=$(grep -m1 -n "kdal: /dev/kdal registered" "$log" | cut -d: -f1 || true)
+	if [ -n "$gpu" ] && [ -n "$dev" ] && [ "$dev" -gt "$gpu" ]; then
+		echo "init order: M1 holds (/dev/kdal registered last)"
+	else
+		echo "init order: FAIL (gpu driver line ${gpu:-none}, /dev/kdal line ${dev:-none})"
+		fail=1
+	fi
+	# a SoC glue clock with no provider does not fail the load (A3-K4, M2)
+	if grep -q "kdal: SoC glue: clock not available (-517)" "$log"; then
+		echo "soc glue: M2 holds (deferred clock, load went on)"
+	else
+		echo "soc glue: FAIL (no deferred-clock line)"
+		fail=1
+	fi
+}
+
+echo "== results"
+fail=0
+check_boot "$OUT/console.log" "$OUT/demand.json"
 {
 	echo "kernel: $(set +o pipefail; strings "$IMAGE" 2>/dev/null | grep -m1 '^Linux version')"
 	for s in $SUITES; do
@@ -202,7 +240,8 @@ fi
 echo "KUnit: PASS"
 
 # Stress (docs/open-findings-20261121.md, row O6): KDAL_KUNIT_BOOTS more
-# boots of the same build; each must give every suite and a valid report.
+# boots of the same build; each gets every check of the first boot
+# (A3-K9).
 boots=${KDAL_KUNIT_BOOTS:-0}
 if [ "$boots" -gt 0 ]; then
 	bad=0
@@ -211,14 +250,12 @@ if [ "$boots" -gt 0 ]; then
 			-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
 			-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/stress.raw" 2>&1 || true
 		tr -d '\r' <"$OUT/stress.raw" >"$OUT/stress.log"
-		ok=1
-		python3 "$ROOT/scripts/ci/demand-extract.py" "$OUT/stress.log" "$OUT/stress.json" >/dev/null 2>&1 || ok=0
-		for s in $SUITES; do
-			grep -q "# $s: pass:[0-9]* fail:0 " "$OUT/stress.log" || ok=0
-		done
-		if [ "$ok" -eq 0 ]; then
+		fail=0
+		check_boot "$OUT/stress.log" "$OUT/stress.json" >"$OUT/stress-check.log"
+		if [ "$fail" -ne 0 ]; then
 			bad=$((bad + 1))
 			cp "$OUT/stress.log" "$OUT/stress-fail-$i.log"
+			grep -E "FAIL|MISSING" "$OUT/stress-check.log" | sed "s/^/boot $i: /" || true
 		fi
 	done
 	echo "stress: $bad of $boots boots failed"
