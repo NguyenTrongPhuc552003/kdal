@@ -286,6 +286,13 @@ static void lint_imports(struct lint_ctx *ctx, const char *path,
 			const char *p = imp->path;
 			size_t plen = strlen(p);
 			char clean[512];
+			if (plen > sizeof(clean)) { /* A3-K1 */
+				emit_warning(ctx, im->line, "E002",
+					     "import path too long (%zu bytes, "
+					     "%zu at most)",
+					     plen, sizeof(clean) - 1);
+				continue;
+			}
 			if (plen > 2 && p[0] == '"' && p[plen - 1] == '"') {
 				memcpy(clean, p + 1, plen - 2);
 				clean[plen - 2] = '\0';
