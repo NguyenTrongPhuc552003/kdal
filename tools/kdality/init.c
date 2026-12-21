@@ -53,7 +53,8 @@ static int write_file(const char *dir, const char *filename,
 		return -1;
 	}
 
-	fd = openat(dirfd, filename, O_WRONLY | O_CREAT | O_TRUNC,
+	/* never over an existing file (A3-K8, docs/a3-minors-20261221.md) */
+	fd = openat(dirfd, filename, O_WRONLY | O_CREAT | O_EXCL,
 		    S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 	close(dirfd);
 	if (fd < 0) {
@@ -69,8 +70,11 @@ static int write_file(const char *dir, const char *filename,
 			strerror(errno));
 		return -1;
 	}
-	fputs(content, fp);
-	fclose(fp);
+	if (fputs(content, fp) < 0 || fclose(fp) != 0) {
+		fprintf(stderr, "cannot write %s: %s\n", path,
+			strerror(errno));
+		return -1;
+	}
 	return 0;
 }
 
@@ -86,9 +90,29 @@ static int is_valid_class(const char *cls)
 	return 0;
 }
 
+/* The first of the project's four files that already exists in @name/, or
+ * NULL; init writes none of them then (A3-K8). */
+static const char *existing_file(const char *name)
+{
+	static char path[PATH_MAX];
+	/* "<name>.kdh", "<name>_driver.kdc", then two fixed names */
+	static const char *const file[] = { ".kdh", "_driver.kdc", "Makefile",
+					    "README.md" };
+
+	for (size_t i = 0; i < sizeof(file) / sizeof(file[0]); i++) {
+		(void)snprintf(path, sizeof(path), "%s/%s%s", name,
+			       i < 2 ? name : "", file[i]);
+		if (access(path, F_OK) == 0)
+			return path;
+	}
+	return NULL;
+}
+
+/* A C identifier of 64 characters at most: the file names built from it
+ * must fit (A3-K8). */
 static int is_valid_name(const char *name)
 {
-	if (!name || !name[0])
+	if (!name || !name[0] || strlen(name) > 64)
 		return 0;
 	/* Must start with letter, contain only alnum and underscore */
 	if (!((name[0] >= 'a' && name[0] <= 'z') ||
@@ -134,6 +158,7 @@ int kdality_init(int argc, char *const argv[])
 	const char *vendor = "example";
 	char buf[4096];
 	char filename[256];
+	const char *existing;
 	int argi = 1; /* argv[0] is the subcommand's name */
 
 	/* Parse args */
@@ -184,7 +209,8 @@ int kdality_init(int argc, char *const argv[])
 	if (!is_valid_name(name)) {
 		fprintf(stderr,
 			"kdality init: invalid name '%s' "
-			"(must start with a letter, contain only [a-zA-Z0-9_])\n",
+			"(must start with a letter, contain only [a-zA-Z0-9_], "
+			"64 characters at most)\n",
 			name);
 		return 1;
 	}
@@ -194,6 +220,15 @@ int kdality_init(int argc, char *const argv[])
 			"kdality init: unknown class '%s'\n"
 			"Valid classes: uart, i2c, spi, gpio, gpu, npu\n",
 			class);
+		return 1;
+	}
+
+	existing = existing_file(name);
+	if (existing) {
+		fprintf(stderr,
+			"kdality init: '%s' already exists; not overwriting "
+			"(choose another name or move it away)\n",
+			existing);
 		return 1;
 	}
 

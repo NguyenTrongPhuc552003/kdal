@@ -94,7 +94,12 @@ static void emit_expr(writer_t *w, const kdal_ast_t *expr)
 	case KDAL_NODE_EXPR_LITERAL_INT:
 	case KDAL_NODE_EXPR_LITERAL_BOOL: {
 		const kdal_expr_node_t *e = (const kdal_expr_node_t *)expr;
-		WR(w, "%lld", e->u.ival);
+		/* literals are never negative: below zero is a u64 of 2^63 or
+		 * more (A3-K6), written as such */
+		if (e->u.ival < 0)
+			WR(w, "0x%llxULL", (unsigned long long)e->u.ival);
+		else
+			WR(w, "%lld", e->u.ival);
 		break;
 	}
 	case KDAL_NODE_EXPR_LITERAL_STR: {

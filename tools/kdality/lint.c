@@ -208,7 +208,7 @@ static void lint_walk_stmts(struct lint_ctx *ctx, const kdal_ast_t *n)
 			    target->next->type == KDAL_NODE_EXPR_LITERAL_INT) {
 				const kdal_expr_node_t *ve =
 					(const kdal_expr_node_t *)target->next;
-				if (ve->u.ival > 0xFF)
+				if ((unsigned long long)ve->u.ival > 0xFFU)
 					emit_warning(
 						ctx, s->line, "W009",
 						"large magic number 0x%llx in reg_write - "

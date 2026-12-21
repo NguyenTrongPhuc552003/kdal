@@ -172,6 +172,28 @@ if [ -x "$KDALITY" ]; then
 	fi
 	rm -rf "$_long"
 
+	# A3-K6 (docs/a3-minors-20261221.md, M4): 64-bit literals keep their
+	# bits; a prefix without digits and a value past 64 bits are errors
+	_num="$(mktemp -d)"
+	_ex="$E2E_ROOT/examples/kdc_hello"
+	cp "$_ex/uart_hello.kdh" "$_num/"
+	for _case in "0xFFFFFFFFFFFFFFFF:0xffffffffffffffffULL" \
+		"0x:number prefix without digits" \
+		"99999999999999999999:integer literal out of range"; do
+		_lit="${_case%%:*}"
+		_want="${_case#*:}"
+		sed "s/write(DEV.IMSC, 0x0010);/write(DEV.IMSC, $_lit);/" \
+			"$_ex/uart_hello.kdc" >"$_num/uart_hello.kdc"
+		rm -rf "$_num/out"
+		"$KDALITY" compile -o "$_num/out" "$_num/uart_hello.kdc" >"$_num/log" 2>&1 || true
+		if cat "$_num/log" "$_num"/out/*.c 2>/dev/null | grep -q "$_want"; then
+			e2e_pass "literal $_lit: $_want"
+		else
+			e2e_fail "literal $_lit: no '$_want' in: $(head -2 "$_num/log")"
+		fi
+	done
+	rm -rf "$_num"
+
 	# simulate subcommand (just check it doesn't crash on --help)
 	assert_cmd_output "kdality simulate -h" "Usage\|simulate\|help" \
 		"$KDALITY" simulate -h

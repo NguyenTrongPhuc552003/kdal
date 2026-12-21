@@ -31,7 +31,11 @@ typedef struct {
 
 static kdal_arena_block_t *arena_new_block(size_t min_cap)
 {
-	kdal_arena_block_t *b = malloc(sizeof(*b) + min_cap);
+	kdal_arena_block_t *b;
+
+	if (min_cap > SIZE_MAX - sizeof(*b))
+		return NULL;
+	b = malloc(sizeof(*b) + min_cap);
 	if (!b)
 		return NULL;
 	b->next = NULL;
@@ -56,8 +60,11 @@ kdal_arena_t *kdal_arena_new(size_t initial_cap)
 
 void *kdal_arena_alloc(kdal_arena_t *a, size_t sz)
 {
-	/* align to 8 bytes */
-	sz = (sz + 7u) & ~7u;
+	/* align to 8 bytes; a size_t mask, and no wrap (A3-K12,
+	 * docs/a3-minors-20261221.md): ~7u cut sizes of 4 GiB and more */
+	if (sz > SIZE_MAX - 7U)
+		return NULL;
+	sz = (sz + 7U) & ~(size_t)7U;
 	if (a->head->used + sz > a->head->cap) {
 		size_t newcap = (a->block_size > sz) ? a->block_size : sz;
 		kdal_arena_block_t *b = arena_new_block(newcap);

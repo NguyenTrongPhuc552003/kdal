@@ -94,4 +94,16 @@ run "lint the I2C example from the repository root (stdlib import)" "$KDALITY" l
 e2e_section "J7: names inside generated files are still checked"
 refuse "init with a name containing /" "invalid name" "$KDALITY" init "a/b"
 
+# A3-K8 (docs/a3-minors-20261221.md, M5): init never overwrites a project
+e2e_section "J8: init over an existing project"
+cd "$SANDBOX"
+echo "// an edit to keep" >>mydrv/mydrv.kdh
+refuse "a second init mydrv" "already exists" "$KDALITY" init mydrv --class uart
+if grep -q "an edit to keep" mydrv/mydrv.kdh; then
+	e2e_pass "the edited mydrv.kdh keeps its edit"
+else
+	e2e_fail "the second init overwrote mydrv.kdh"
+fi
+refuse "init with a 65-character name" "64 characters at most" "$KDALITY" init "$(printf 'a%.0s' $(seq 65))"
+
 e2e_summary
