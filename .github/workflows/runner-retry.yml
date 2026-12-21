@@ -13,6 +13,13 @@ on:
 permissions:
   actions: write
 
+# bash, not GitHub's default `bash -e {0}`: with `shell: bash` a step runs
+# under `-eo pipefail`, so a failing command before a pipe fails the step
+# (A3-X1, the audit of 2026-12-21)
+defaults:
+  run:
+    shell: bash
+
 jobs:
   retry:
     name: retry a run whose jobs never got a runner
