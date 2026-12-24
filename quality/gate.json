@@ -2,7 +2,7 @@
   "schema": "haven-gate-config/1",
   "engine": {
     "repo": "https://github.com/NguyenTrongPhuc552003/haven.git",
-    "commit": "08617fe416900cdfeb2e0187c6c6732a2a9abf1e"
+    "commit": "80b9f3b867d54215098f2c24f5edbee78512b37c"
   },
   "c_paths": [
     "src",
@@ -84,6 +84,7 @@
     ],
     "pre-push": [
       "scan",
+      "workflows",
       "checkpatch",
       "cppcheck",
       "clang-tidy",
@@ -94,6 +95,7 @@
     ],
     "ci": [
       "scan",
+      "workflows",
       "gitleaks",
       "checkpatch",
       "cppcheck",
@@ -107,6 +109,7 @@
     ],
     "deep": [
       "scan",
+      "workflows",
       "gitleaks",
       "checkpatch",
       "cppcheck",
