@@ -18,10 +18,15 @@
 
 static inline int kdality_path_ok(const char *path)
 {
+	size_t n;
+
 	if (!path || path[0] == '\0')
 		return 0;
-	for (const unsigned char *p = (const unsigned char *)path; *p; ++p) {
-		if (*p < 32 || *p == 127)
+	n = strlen(path);
+	for (size_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)path[i];
+
+		if (c < 32 || c == 127)
 			return 0;
 	}
 	return 1;

@@ -235,7 +235,8 @@ jobs:
           n=$(find "$sdk/share/kdal/stdlib" -name '*.kdh' | wc -l); [ "$n" -ge 7 ] || { echo "FAIL: $n stdlib files"; exit 1; }
           n=$(find "$sdk/lib/cmake/KDAL" -name '*.cmake' | wc -l); [ "$n" -ge 4 ] || { echo "FAIL: $n cmake files"; exit 1; }
           n=$(find "$sdk/share/kdal/vim" -name '*.vim' -o -name '*.lua' | wc -l); [ "$n" -ge 8 ] || { echo "FAIL: $n vim files"; exit 1; }
-          "$sdk/bin/kdalc" -h > help.txt 2>&1 || true
+          # kdalc -h exits 0, so a crash fails the step (A3-K13)
+          "$sdk/bin/kdalc" -h > help.txt 2>&1
           cat help.txt
           grep -q "KDAL compiler $VERSION" help.txt || { echo "FAIL: kdalc does not say $VERSION"; exit 1; }
 

@@ -6,11 +6,12 @@
 # The kernel itself (Image, .config, Module.symvers) is built by ELMOS's CI
 # (Linux v6.18, arm64 defconfig + CONFIG_KUNIT=y, LLVM) and published as the
 # private package ghcr.io/nguyentrongphuc552003/elmos-sdk; KDAL's CI pulls a
-# pinned tag into WORKDIR first (docs/ci-sdk.md). Files already in WORKDIR are
-# used as they are; missing ones are downloaded from the older hand-made
-# release "ci-kernel-v6.18-kunit" (local use). The script checks the hashes,
-# fetches the matching v6.18 source and runs modules_prepare, so a small
-# runner never compiles the kernel.
+# pinned tag into WORKDIR first (docs/ci-sdk.md), and so does a local run
+# (the pull command is printed when a file is missing). The older hand-made
+# release "ci-kernel-v6.18-kunit" no longer exists, so there is no download
+# fallback (A3-K13, docs/a3-minors-2-20261225.md). The script checks the
+# hashes, fetches the matching v6.18 source and runs modules_prepare, so a
+# small runner never compiles the kernel.
 #
 # Usage: scripts/ci/kernel-prepare.sh [WORKDIR]   (default: build/ci-kernel)
 # Prints the KDIR and IMAGE paths on its last two lines.
@@ -18,8 +19,6 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=${1:-$ROOT/build/ci-kernel}
-TAG=ci-kernel-v6.18-kunit
-BASE=${KDAL_CI_KERNEL_URL:-https://github.com/NguyenTrongPhuc552003/kdal/releases/download/$TAG}
 # The source tarball and its SHA-256 from kernel.org's sha256sums.asc, the
 # value ELMOS's SDK build checks (sdk/versions.env); another URL needs its
 # own hash (docs/kernel-source-hash-20261219.md, XC-9)
@@ -34,9 +33,14 @@ WORK=$(cd "$WORK" && pwd)
 cd "$WORK"
 
 for f in SHA256SUMS Image.gz config Module.symvers kernel.release; do
-	# the pinned SDK's files when the kernel-tree action pulled them; else
-	# the GitHub release (the Codeberg copy no longer exists, XC-10)
-	[ -s "$f" ] || curl -fsSL -o "$f" "$BASE/$f"
+	# the pinned SDK's files, pulled by the kernel-tree action or by hand
+	if [ ! -s "$f" ]; then
+		sdk=$(sed -n 's/^ *SDK: *\(ghcr\.io[^ ]*\).*/\1/p' "$ROOT/.github/actions/kernel-tree/action.yml" | sed -n 1p)
+		echo "kernel-prepare: $WORK/$f is missing; pull the pinned SDK first:" >&2
+		echo "  oras pull ${sdk:-<the SDK reference in .github/actions/kernel-tree/action.yml>} -o $WORK" >&2
+		echo "(docs/ci-sdk.md; the SDK package is private)" >&2
+		exit 1
+	fi
 done
 sha256sum -c SHA256SUMS
 REL=$(cat kernel.release)

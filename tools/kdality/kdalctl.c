@@ -304,8 +304,16 @@ static int run_version(void)
 
 	fd = open(KDAL_DEV_PATH, O_RDWR);
 	if (fd < 0) {
-		printf("kdality %s (kernel module not loaded)\n",
-		       KDAL_VERSION_STRING);
+		/* "not loaded" only when there is no device; a node the user
+		 * cannot open (KD-09: root and the kdal group) says why
+		 * (A3-K13, docs/a3-minors-2-20261225.md) */
+		if (errno == ENOENT || errno == ENODEV || errno == ENXIO)
+			printf("kdality %s (kernel module not loaded)\n",
+			       KDAL_VERSION_STRING);
+		else
+			printf("kdality %s (kernel module: %s: %s)\n",
+			       KDAL_VERSION_STRING, KDAL_DEV_PATH,
+			       strerror(errno));
 		return 0;
 	}
 	ret = cmd_version(fd);

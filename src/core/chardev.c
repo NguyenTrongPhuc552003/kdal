@@ -216,10 +216,14 @@ static ssize_t kdal_cdev_write(struct file *filp, const char __user *buf,
 /*
  * Only commands of KDAL's ioctl type reach a driver: a driver never sees
  * another subsystem's command numbers (docs/open-findings-20261219.md).
+ * The console's old ioctls share the type 'K' (KDGETLED is 0x4B31) but
+ * carry no direction, so a KDAL command must have one (A3-K10,
+ * docs/a3-minors-2-20261225.md).
  */
 bool kdal_ioctl_forwardable(unsigned int cmd)
 {
-	return _IOC_TYPE(cmd) == KDAL_IOCTL_MAGIC;
+	return _IOC_TYPE(cmd) == KDAL_IOCTL_MAGIC &&
+	       _IOC_DIR(cmd) != _IOC_NONE;
 }
 
 static long kdal_cdev_ioctl(struct file *filp, unsigned int cmd,

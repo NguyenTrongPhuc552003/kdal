@@ -59,6 +59,12 @@ e2e_section "Step 3: kdalc CLI"
 if [ -n "$KDALC" ] && [ -x "$KDALC" ]; then
 	# Help output
 	assert_cmd_output "kdalc -h" "Usage\|kdalc\|kdc" "$KDALC" -h
+	# the release job runs kdalc -h without || true (A3-K13)
+	if "$KDALC" -h >/dev/null 2>&1; then
+		e2e_pass "kdalc -h exits 0"
+	else
+		e2e_fail "kdalc -h exits non-zero"
+	fi
 
 	# No-args should show usage
 	assert_cmd_output "kdalc no-args shows usage" "no input\|Usage\|kdc" "$KDALC"
@@ -205,17 +211,22 @@ if [ -x "$KDALITY" ]; then
 		e2e_fail "kdality dt-gen (both .kdh syntaxes)"
 	fi
 
-	# test-gen subcommand
-	for kdc in "$KDC_EXAMPLES"/*.kdc; do
+	# test-gen subcommand: every .kdc gives C that compiles (A3-K7,
+	# docs/a3-minors-2-20261225.md); the stub headers stand in for KUnit
+	_stub="$E2E_ROOT/scripts/e2e/kunit-stub"
+	for kdc in "$KDC_EXAMPLES"/*.kdc "$E2E_ROOT/init/init.kdc"; do
 		[ -f "$kdc" ] || continue
-		TG_OUT="$SANDBOX/testgen_out"
+		TG_OUT="$SANDBOX/testgen_out/$(basename "$kdc" .kdc)"
 		mkdir -p "$TG_OUT"
-		if "$KDALITY" test-gen -o "$TG_OUT" "$kdc" >/dev/null 2>&1; then
-			e2e_pass "kdality test-gen $(basename "$kdc")"
-		else
+		if ! "$KDALITY" test-gen -o "$TG_OUT" "$kdc" >/dev/null 2>&1; then
 			e2e_fail "kdality test-gen $(basename "$kdc")"
+		elif ! command -v gcc >/dev/null 2>&1; then
+			e2e_pass "kdality test-gen $(basename "$kdc") (no gcc: not compiled)"
+		elif gcc -fsyntax-only -Wall -Werror -I"$_stub" "$TG_OUT"/*.c >"$TG_OUT/gcc.log" 2>&1; then
+			e2e_pass "kdality test-gen $(basename "$kdc"): the C compiles"
+		else
+			e2e_fail "kdality test-gen $(basename "$kdc"): the C does not compile: $(head -1 "$TG_OUT/gcc.log")"
 		fi
-		break
 	done
 else
 	e2e_fail "kdality not built - no subcommand tests"
