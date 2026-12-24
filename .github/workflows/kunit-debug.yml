@@ -1,0 +1,59 @@
+# KDAL's KUnit suites on a debug kernel, once a week and on request
+# (docs/kunit-debug-20261225.md): the pinned v6.18 tree rebuilt with KASAN,
+# lockdep, the atomic-sleep checks, list debugging and kmemleak, then the
+# usual KUnit boot (scripts/ci/kunit-qemu.sh), which also unloads the
+# module and fails on a kernel report or a leaked KDAL object. Not a
+# required check: a red run notifies the owner.
+name: kunit debug kernel
+
+on:
+  schedule:
+    - cron: "43 3 * * 3" # Wednesdays 03:43 UTC
+  workflow_dispatch:
+  # a pull request that changes this run itself
+  pull_request:
+    paths:
+      - .github/workflows/kunit-debug.yml
+      - scripts/ci/kernel-debug.sh
+
+permissions:
+  contents: read
+
+# bash, not GitHub's default `bash -e {0}`: with `shell: bash` a step runs
+# under `-eo pipefail`, so a failing command before a pipe fails the step
+# (A3-X1, the audit of 2026-12-21)
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  debug:
+    name: KUnit on a KASAN, lockdep and kmemleak kernel
+    runs-on: ubuntu-24.04
+    # the kernel build takes about half an hour on 4 cores
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: The pinned kernel tree
+        id: kernel
+        uses: ./.github/actions/kernel-tree
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: The debug kernel
+        id: debug
+        run: |
+          scripts/ci/kernel-debug.sh "${{ steps.kernel.outputs.kdir }}" | tail -2 > build/debug-paths
+          cat build/debug-paths
+          echo "kdir=$(sed -n 1p build/debug-paths)" >> "$GITHUB_OUTPUT"
+          echo "image=$(sed -n 2p build/debug-paths)" >> "$GITHUB_OUTPUT"
+      - name: KUnit on it
+        env:
+          KDAL_QEMU_MEM: "2048"
+          KDAL_QEMU_TIMEOUT: "900"
+        run: scripts/ci/kunit-qemu.sh "${{ steps.debug.outputs.kdir }}" "${{ steps.debug.outputs.image }}" build/kunit-debug
+      - name: The console log on failure
+        if: failure()
+        run: tail -200 build/kunit-debug/console.log || true
