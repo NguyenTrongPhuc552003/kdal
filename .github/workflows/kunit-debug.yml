@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: "43 3 * * 3" # Wednesdays 03:43 UTC
   workflow_dispatch:
+  # a pull request that changes this run itself
+  pull_request:
+    paths:
+      - .github/workflows/kunit-debug.yml
+      - scripts/ci/kernel-debug.sh
 
 permissions:
   contents: read
