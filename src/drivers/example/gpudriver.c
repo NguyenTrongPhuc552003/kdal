@@ -187,7 +187,8 @@ static void gpu_remove(struct kdal_device *device)
 	if (!device)
 		return;
 
-	kfree(device->driver->priv);
+	/* PROBE (never merged, docs/kunit-debug-20261225.md D4): the state
+	 * is not freed, so kmemleak must name a KDAL object */
 	device->driver->priv = NULL;
 	kdal_qemu_free_ring(device);
 	device->power_state = KDAL_POWER_OFF;

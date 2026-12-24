@@ -12,6 +12,7 @@
 # Usage: scripts/ci/kernel-debug.sh KDIR
 # Prints the KDIR and IMAGE paths on its last two lines.
 set -euo pipefail
+# probe run: D4 of docs/kunit-debug-20261225.md
 
 KDIR=$(cd "${1:?usage: kernel-debug.sh KDIR}" && pwd)
 cd "$KDIR"
