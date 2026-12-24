@@ -13,6 +13,10 @@
  * only requires wiring the virtqueue from the probe callback into
  * kdal_qemu_virtio_io_set_vq() - nothing above the backend interface
  * needs to change.
+ *
+ * Not wired yet: no probe calls kdal_qemu_virtio_io_set_vq() and the
+ * backend's read and write do not call kdal_qemu_virtio_io_xfer(); they use
+ * the ring buffer only (A3-K13, docs/a3-minors-2-20261225.md).
  */
 
 #include <linux/errno.h>

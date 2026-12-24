@@ -9,6 +9,11 @@
  * device is available (vq_accel == NULL) the submit function returns
  * -EOPNOTSUPP so the GPU driver falls back to the ring-buffer
  * emulation path.
+ *
+ * Not wired yet: no probe calls set_vq() and the GPU driver does not call
+ * kdal_qemu_virtio_accel_submit(); it uses the ring buffer only. The hooks
+ * stay as the place a virtio device would plug in (A3-K13,
+ * docs/a3-minors-2-20261225.md).
  */
 
 #include <linux/errno.h>

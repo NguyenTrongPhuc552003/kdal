@@ -34,8 +34,8 @@ static int is_safe_filename_component(const char *s)
 }
 
 struct handler_info {
-	char event[NAME_LEN]; /* e.g. "probe", "read", "power on" */
-	char label[NAME_LEN]; /* e.g. "probe", "read", "power_on" */
+	char event[NAME_LEN]; /* e.g. "probe", "read(DEV.DATA)" */
+	char label[NAME_LEN]; /* its C name: "probe", "read_DEV_DATA" */
 };
 
 struct kdc_info {
@@ -44,6 +44,75 @@ struct kdc_info {
 	struct handler_info handlers[MAX_HANDLERS];
 	int nhandlers;
 };
+
+/* ── handler names (A3-K7, docs/a3-minors-2-20261225.md) ─────────── */
+
+static int is_ident_char(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+	       (c >= '0' && c <= '9') || c == '_';
+}
+
+/* @text as a C identifier part: other characters become one '_', none at
+ * either end ("read(DEV.DATA)" gives "read_DEV_DATA"). */
+static void to_c_name(const char *text, char *out, size_t outsz)
+{
+	size_t n = 0;
+
+	for (const char *c = text; *c && n + 1 < outsz; c++) {
+		if (is_ident_char(*c))
+			out[n++] = *c;
+		else if (n > 0 && out[n - 1] != '_')
+			out[n++] = '_';
+	}
+	while (n > 0 && out[n - 1] == '_')
+		n--;
+	out[n] = '\0';
+}
+
+static int label_used(const struct kdc_info *info, const char *label)
+{
+	for (int i = 0; i < info->nhandlers; i++) {
+		if (strcmp(info->handlers[i].label, label) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+/*
+ * @p (indentation skipped) is a handler when it reads "on <kind>" with a
+ * letter starting the kind: "on read(DEV.DATA) {" or "on probe {", not a
+ * state rule "on : allowed;". The event is the text before '{'; the label
+ * its C name, numbered when two handlers give the same one.
+ */
+static int parse_handler(const char *p, const struct kdc_info *info,
+			 struct handler_info *h)
+{
+	char name[NAME_LEN];
+	size_t n = 0;
+
+	if (strncmp(p, "on", 2) != 0 || (p[2] != ' ' && p[2] != '\t'))
+		return 0;
+	p += 2;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')))
+		return 0;
+	while (p[n] && p[n] != '{' && p[n] != '\n' && n + 1 < NAME_LEN)
+		n++;
+	while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t'))
+		n--;
+	memcpy(h->event, p, n);
+	h->event[n] = '\0';
+	/* the event goes into a C comment */
+	for (char *c = h->event; (c = strstr(c, "*/")) != NULL;)
+		c[1] = ' ';
+	to_c_name(h->event, name, sizeof(name));
+	(void)snprintf(h->label, NAME_LEN, "%s", name);
+	for (int k = 2; label_used(info, h->label); k++)
+		(void)snprintf(h->label, NAME_LEN, "%.50s_%d", name, k);
+	return 1;
+}
 
 /* ── .kdc scanner ────────────────────────────────────────────────── */
 
@@ -77,27 +146,9 @@ static int parse_kdc(const char *path, struct kdc_info *info)
 		}
 
 		/* Parse an event handler declaration line. */
-		if (strncmp(p, "on ", 3) == 0 &&
-		    info->nhandlers < MAX_HANDLERS) {
-			char event[NAME_LEN] = "";
-			char extra[NAME_LEN] = "";
-			struct handler_info *h =
-				&info->handlers[info->nhandlers];
-
-			sscanf(p + 3, "%63s %63[^{ \n]", event, extra);
-
-			if (extra[0] && strcmp(extra, "{") != 0) {
-				snprintf(h->event, NAME_LEN, "%s %s", event,
-					 extra);
-				snprintf(h->label, NAME_LEN, "%s_%s", event,
-					 extra);
-			} else {
-				strncpy(h->event, event, NAME_LEN - 1);
-				strncpy(h->label, event, NAME_LEN - 1);
-			}
+		if (info->nhandlers < MAX_HANDLERS &&
+		    parse_handler(p, info, &info->handlers[info->nhandlers]))
 			info->nhandlers++;
-			continue;
-		}
 	}
 
 	fclose(fp);
@@ -107,11 +158,17 @@ static int parse_kdc(const char *path, struct kdc_info *info)
 		return -1;
 	}
 
-	if (!is_safe_filename_component(info->driver_name)) {
-		fprintf(stderr, "test-gen: invalid driver name '%s' in '%s'\n",
-			info->driver_name, path);
-		return -1;
+	/* the name starts C identifiers and the file name */
+	for (const char *c = info->driver_name; *c; c++) {
+		if (!is_ident_char(*c)) {
+			(void)fprintf(stderr,
+				      "test-gen: invalid driver name '%s' in '%s'\n",
+				      info->driver_name, path);
+			return -1;
+		}
 	}
+	for (char *c = info->device_name; (c = strstr(c, "*/")) != NULL;)
+		c[1] = ' ';
 
 	return 0;
 }

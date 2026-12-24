@@ -83,6 +83,8 @@ jobs:
         run: scripts/ci/kunit-qemu.sh "${{ steps.kernel.outputs.kdir }}" "${{ steps.kernel.outputs.image }}" build/kunit
       - name: Show the console log on failure
         if: failure()
+        # never fails: the job has already failed, and a missing log must not
+        # hide the step above's error
         run: tail -150 build/kunit/console.log || true
 
   # The CIX vendor kernels are older than v6.13, where Kbuild changed the

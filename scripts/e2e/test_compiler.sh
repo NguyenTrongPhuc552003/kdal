@@ -59,6 +59,12 @@ e2e_section "Step 3: kdalc CLI"
 if [ -n "$KDALC" ] && [ -x "$KDALC" ]; then
 	# Help output
 	assert_cmd_output "kdalc -h" "Usage\|kdalc\|kdc" "$KDALC" -h
+	# the release job runs kdalc -h without || true (A3-K13)
+	if "$KDALC" -h >/dev/null 2>&1; then
+		e2e_pass "kdalc -h exits 0"
+	else
+		e2e_fail "kdalc -h exits non-zero"
+	fi
 
 	# No-args should show usage
 	assert_cmd_output "kdalc no-args shows usage" "no input\|Usage\|kdc" "$KDALC"

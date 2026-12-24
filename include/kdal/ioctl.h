@@ -48,6 +48,12 @@ struct kdal_ioctl_devname {
 
 /* ── command numbers ────────────────────────────────────────────── */
 
+/*
+ * KDAL's ioctl type. The console's old ioctls use 'K' too, with no
+ * direction (KDGETLED is 0x4B31), so every KDAL command, a driver's
+ * included, takes _IOR, _IOW or _IOWR, never _IO: /dev/kdal forwards to a
+ * driver only a 'K' command that has a direction (A3-K10).
+ */
 #define KDAL_IOCTL_MAGIC 'K'
 
 #define KDAL_IOCTL_GET_VERSION \

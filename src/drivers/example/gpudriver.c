@@ -12,7 +12,9 @@
  * ops track queue and buffer lifecycle for validation and testing.
  */
 
+#include <linux/bitmap.h>
 #include <linux/errno.h>
+#include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -29,9 +31,18 @@
 #define GPU_MAX_BUFFERS 16
 #define GPU_KBUF_SIZE 4096
 
+#define GPU_IOVA_STEP 0x10000ULL
+
+/*
+ * Queue ids and buffer IOVAs are slots in two bitmaps: a freed slot is
+ * reused only once nothing holds it (A3-K11, docs/a3-minors-2-20261225.md;
+ * a count gave the next one an id or IOVA still in use). The lock covers
+ * the bitmaps.
+ */
 struct gpu_state {
-	u32 active_queues;
-	u32 mapped_buffers;
+	struct mutex lock;
+	DECLARE_BITMAP(queue_slots, GPU_MAX_QUEUES);
+	DECLARE_BITMAP(buffer_slots, GPU_MAX_BUFFERS);
 	u64 submit_count;
 	u64 tx_bytes;
 	u64 rx_bytes;
@@ -43,6 +54,7 @@ static int gpu_queue_create(struct kdal_device *device,
 			    struct kdal_accel_queue *queue)
 {
 	struct gpu_state *gs;
+	unsigned long slot;
 
 	if (!device || !queue)
 		return -EINVAL;
@@ -51,12 +63,17 @@ static int gpu_queue_create(struct kdal_device *device,
 	if (!gs)
 		return -EIO;
 
-	if (gs->active_queues >= GPU_MAX_QUEUES)
+	mutex_lock(&gs->lock);
+	slot = find_first_zero_bit(gs->queue_slots, GPU_MAX_QUEUES);
+	if (slot >= GPU_MAX_QUEUES) {
+		mutex_unlock(&gs->lock);
 		return -ENOSPC;
+	}
+	set_bit(slot, gs->queue_slots);
+	mutex_unlock(&gs->lock);
 
-	queue->id = gs->active_queues;
+	queue->id = (u32)slot;
 	queue->depth = 64;
-	gs->active_queues++;
 
 	pr_info("kdal: gpu0 queue %u created (depth=%u)\n", queue->id,
 		queue->depth);
@@ -72,8 +89,12 @@ static void gpu_queue_destroy(struct kdal_device *device,
 		return;
 
 	gs = device->driver->priv;
-	if (gs && gs->active_queues > 0)
-		gs->active_queues--;
+	if (!gs || queue->id >= GPU_MAX_QUEUES)
+		return;
+
+	mutex_lock(&gs->lock);
+	clear_bit(queue->id, gs->queue_slots);
+	mutex_unlock(&gs->lock);
 
 	pr_info("kdal: gpu0 queue %u destroyed\n", queue->id);
 }
@@ -82,6 +103,7 @@ static int gpu_buffer_map(struct kdal_device *device,
 			  struct kdal_accel_buffer *buffer)
 {
 	struct gpu_state *gs;
+	unsigned long slot;
 
 	if (!device || !buffer)
 		return -EINVAL;
@@ -90,13 +112,18 @@ static int gpu_buffer_map(struct kdal_device *device,
 	if (!gs)
 		return -EIO;
 
-	if (gs->mapped_buffers >= GPU_MAX_BUFFERS)
+	mutex_lock(&gs->lock);
+	slot = find_first_zero_bit(gs->buffer_slots, GPU_MAX_BUFFERS);
+	if (slot >= GPU_MAX_BUFFERS) {
+		mutex_unlock(&gs->lock);
 		return -ENOSPC;
+	}
+	set_bit(slot, gs->buffer_slots);
+	mutex_unlock(&gs->lock);
 
-	/* Simulate IOVA assignment */
-	buffer->iova = (u64)(gs->mapped_buffers + 1) * 0x10000;
+	/* Simulate IOVA assignment: slot n at (n + 1) * 64 KiB, never 0 */
+	buffer->iova = (u64)(slot + 1) * GPU_IOVA_STEP;
 	buffer->cpu_addr = NULL; /* no real mapping on QEMU */
-	gs->mapped_buffers++;
 
 	pr_debug("kdal: gpu0 buffer mapped at iova=0x%llx size=%u\n",
 		 buffer->iova, buffer->size);
@@ -107,13 +134,21 @@ static void gpu_buffer_unmap(struct kdal_device *device,
 			     struct kdal_accel_buffer *buffer)
 {
 	struct gpu_state *gs;
+	u64 slot;
 
 	if (!device || !buffer)
 		return;
 
 	gs = device->driver->priv;
-	if (gs && gs->mapped_buffers > 0)
-		gs->mapped_buffers--;
+	/* only an IOVA this driver gave out frees its slot */
+	if (gs && buffer->iova && buffer->iova % GPU_IOVA_STEP == 0) {
+		slot = buffer->iova / GPU_IOVA_STEP - 1;
+		if (slot < GPU_MAX_BUFFERS) {
+			mutex_lock(&gs->lock);
+			clear_bit((unsigned long)slot, gs->buffer_slots);
+			mutex_unlock(&gs->lock);
+		}
+	}
 
 	buffer->iova = 0;
 	buffer->cpu_addr = NULL;
@@ -175,6 +210,7 @@ static int gpu_probe(struct kdal_device *device)
 		return -ENOMEM;
 	}
 
+	mutex_init(&gs->lock);
 	device->driver->priv = gs;
 	device->power_state = KDAL_POWER_ON;
 
@@ -187,7 +223,12 @@ static void gpu_remove(struct kdal_device *device)
 	if (!device)
 		return;
 
-	kfree(device->driver->priv);
+	if (device->driver->priv) {
+		struct gpu_state *gs = device->driver->priv;
+
+		mutex_destroy(&gs->lock);
+		kfree(gs);
+	}
 	device->driver->priv = NULL;
 	kdal_qemu_free_ring(device);
 	device->power_state = KDAL_POWER_OFF;
