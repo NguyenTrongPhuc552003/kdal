@@ -79,29 +79,48 @@ static int label_used(const struct kdc_info *info, const char *label)
 	return 0;
 }
 
+/* After "on" and blanks, the handler's kind, or NULL: "on read(X) {" and
+ * "on probe {" are handlers, a state rule "on : allowed;" is not. */
+static const char *handler_start(const char *p)
+{
+	if (strncmp(p, "on", 2) != 0 || (p[2] != ' ' && p[2] != '\t'))
+		return NULL;
+	p += 2;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')))
+		return NULL;
+	return p;
+}
+
+/* The event's length: the text before '{' or the line's end, no trailing
+ * blanks, shorter than NAME_LEN. */
+static size_t event_len(const char *p)
+{
+	size_t n = 0;
+
+	while (p[n] && p[n] != '{' && p[n] != '\n' && n + 1 < NAME_LEN)
+		n++;
+	while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t'))
+		n--;
+	return n;
+}
+
 /*
- * @p (indentation skipped) is a handler when it reads "on <kind>" with a
- * letter starting the kind: "on read(DEV.DATA) {" or "on probe {", not a
- * state rule "on : allowed;". The event is the text before '{'; the label
- * its C name, numbered when two handlers give the same one.
+ * @p (indentation skipped) as a handler into @h: the event is the text
+ * before '{', the label its C name, numbered when two handlers give the
+ * same one. 0 when @p is not a handler.
  */
 static int parse_handler(const char *p, const struct kdc_info *info,
 			 struct handler_info *h)
 {
 	char name[NAME_LEN];
-	size_t n = 0;
+	size_t n;
 
-	if (strncmp(p, "on", 2) != 0 || (p[2] != ' ' && p[2] != '\t'))
+	p = handler_start(p);
+	if (!p)
 		return 0;
-	p += 2;
-	while (*p == ' ' || *p == '\t')
-		p++;
-	if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')))
-		return 0;
-	while (p[n] && p[n] != '{' && p[n] != '\n' && n + 1 < NAME_LEN)
-		n++;
-	while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t'))
-		n--;
+	n = event_len(p);
 	memcpy(h->event, p, n);
 	h->event[n] = '\0';
 	/* the event goes into a C comment */
