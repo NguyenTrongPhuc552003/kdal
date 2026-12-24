@@ -31,11 +31,11 @@ loaded until the power-off [S]. (HAVEN's records, CI-IMPROVEMENTS, item 3.)
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| D1 | the debug build on the branch (workflow dispatched) | the five options set, `Image` built | |
-| D2 | KUnit on the debug kernel, the same run | 6 suites pass; no KASAN, lockdep or sleep report; kmemleak: no KDAL object | |
-| D3 | the normal KUnit job on the pull request, with the unload | passes; "unload: rmmod ok" | |
+| D1 | the debug build on the branch (workflow dispatched) | the five options set, `Image` built |  holds (run 51641025444): the five options checked set, "kernel-debug: 6.18.0, 3321 options set"; the build took 38 min on the 4-core runner [F] |
+| D2 | KUnit on the debug kernel, the same run | 6 suites pass; no KASAN, lockdep or sleep report; kmemleak: no KDAL object |  holds (same run): six suites pass, demand E1 to E6, A1, M1, M2, "unload: rmmod ok", "kmemleak: 0 unreferenced objects, 0 KDAL's"; no Oops, BUG or call trace; the KUnit boot took 63 s [F] |
+| D3 | the normal KUnit job on the pull request, with the unload | passes; "unload: rmmod ok" |  holds (run 51641025384): KUnit PASS, "unload: rmmod ok" [F] |
 | D4 | a probe branch whose `gpu_remove` keeps its state (no `kfree`), debug workflow dispatched there | fails: kmemleak names the object as KDAL's | |
-| D5 | the weekly stress workflow, which shares the boot checks, on the branch | 0 failed boots | |
+| D5 | the weekly stress workflow, which shares the boot checks, on the branch | 0 failed boots |  holds (run 51640975718): 4 shards x 10 boots, "stress: 0 of 10 boots failed", "unload: rmmod ok" [F] |
 
 If D2 finds something in the kernel itself (a report from code that is
 not KDAL's), the run fails as well; that is a finding about the SDK kernel
