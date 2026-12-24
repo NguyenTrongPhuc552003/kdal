@@ -114,9 +114,14 @@ static void test_find_nonexistent_device(struct kunit *test)
 static void test_ioctl_forwardable(struct kunit *test)
 {
 	KUNIT_EXPECT_TRUE(test, kdal_ioctl_forwardable(KDAL_IOCTL_GET_INFO));
-	KUNIT_EXPECT_TRUE(test, kdal_ioctl_forwardable(_IO(KDAL_IOCTL_MAGIC, 0x40)));
+	KUNIT_EXPECT_TRUE(test,
+			  kdal_ioctl_forwardable(_IOW(KDAL_IOCTL_MAGIC, 0x40, __u32)));
 	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(TCGETS));
 	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(_IO('X', 1)));
+	/* the console's old 'K' ioctls have no direction: KDGETLED is
+	 * _IO('K', 0x31) (A3-K10, docs/a3-minors-2-20261225.md) */
+	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(_IO('K', 0x31)));
+	KUNIT_EXPECT_FALSE(test, kdal_ioctl_forwardable(_IO(KDAL_IOCTL_MAGIC, 0x40)));
 }
 
 static struct kunit_case kdal_core_cases[] = {
