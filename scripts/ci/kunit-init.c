@@ -27,6 +27,10 @@
 #define NR_REBOOT		142
 #define NR_FINIT_MODULE		273
 #define NR_NEWFSTATAT		79
+#define NR_MKDIRAT		34
+#define NR_NANOSLEEP		101
+#define NR_DELETE_MODULE	106
+#define O_NONBLOCK		04000
 #define TCSBRK			0x5409
 #define REBOOT_MAGIC1		0xfee1dead
 #define REBOOT_MAGIC2		672274793
@@ -86,21 +90,25 @@ static void say(const char *s)
 	sys3(NR_WRITE, 1, (long)s, n);
 }
 
-/* One kernel log record: the tag, then n bytes of s (one line). */
-static void report(long kmsg, const char *s, long n)
+/* One kernel log record: tag, then n bytes of s (one line). */
+static void report_tag(long kmsg, const char *tag, const char *s, long n)
 {
 	static char rec[1024];
-	static const char tag[] = "KDAL-DEMAND| ";
 	long k = 0;
 
 	for (long i = 0; tag[i]; i++)
 		rec[k++] = tag[i];
 	if (k + n + 1 > (long)sizeof(rec))
-		say("KDAL-CI: demand line too long\n");
+		say("KDAL-CI: report line too long\n");
 	for (long i = 0; i < n && k < (long)sizeof(rec) - 1; i++)
 		rec[k++] = s[i];
 	rec[k++] = '\n';
 	sys3(NR_WRITE, kmsg, (long)rec, k);
+}
+
+static void report(long kmsg, const char *s, long n)
+{
+	report_tag(kmsg, "KDAL-DEMAND| ", s, n);
 }
 
 /*
@@ -170,6 +178,70 @@ static void print_demand(void)
 	sys3(NR_CLOSE, fd, 0, 0);
 }
 
+static void pause_s(long s)
+{
+	long ts[2] = { s, 0 };
+
+	sys3(NR_NANOSLEEP, (long)ts, 0, 0);
+}
+
+/*
+ * kmemleak, on a kernel that has it (the debug run, docs/kunit-debug-
+ * 20261225.md): a scan once the objects are old enough to count (5 s),
+ * every line of the result as a "KDAL-LEAK| " record; kunit-qemu.sh keeps
+ * the objects whose trace names KDAL. debugfs goes on /d/k, as /d holds
+ * devtmpfs by now.
+ */
+static int kmemleak_scan(const char *when)
+{
+	static char buf[65536];
+	long fd, kmsg, n, len = 0, start = 0;
+
+	sys3(NR_MKDIRAT, AT_FDCWD, (long)"/d/k", 0700);
+	sys5(NR_MOUNT, (long)"debugfs", (long)"/d/k", (long)"debugfs", 0, 0);
+	fd = sys4(NR_OPENAT, AT_FDCWD, (long)"/d/k/kmemleak", O_WRONLY, 0);
+	if (fd < 0)
+		return 0; /* no kmemleak in this kernel */
+	pause_s(6);
+	sys3(NR_WRITE, fd, (long)"scan", 4);
+	sys3(NR_CLOSE, fd, 0, 0);
+	fd = sys4(NR_OPENAT, AT_FDCWD, (long)"/d/k/kmemleak", O_RDONLY, 0);
+	kmsg = sys4(NR_OPENAT, AT_FDCWD, (long)"/dev/kmsg", O_WRONLY, 0);
+	if (fd < 0 || kmsg < 0) {
+		say("KDAL-CI: cannot read kmemleak\n");
+		return 1;
+	}
+	for (n = 0; when[n]; n++)
+		;
+	report_tag(kmsg, "KDAL-LEAK| ", when, n);
+	while (len < (long)sizeof(buf) &&
+	       (n = sys3(NR_READ, fd, (long)(buf + len), sizeof(buf) - len)) > 0)
+		len += n;
+	for (long i = 0; i < len; i++) {
+		if (buf[i] == '\n') {
+			report_tag(kmsg, "KDAL-LEAK| ", buf + start, i - start);
+			start = i + 1;
+		}
+	}
+	report_tag(kmsg, "KDAL-LEAK| ", "end", 3);
+	sys3(NR_CLOSE, kmsg, 0, 0);
+	sys3(NR_CLOSE, fd, 0, 0);
+	return 1;
+}
+
+/* Unload the module, so its exit path runs under the same checks, with a
+ * kmemleak scan before and after where the kernel has kmemleak. */
+static void unload(void)
+{
+	int leaks = kmemleak_scan("scan-loaded");
+
+	say(sys3(NR_DELETE_MODULE, (long)"kdal", O_NONBLOCK, 0) == 0 ?
+		    "KDAL-CI: rmmod ok\n" :
+		    "KDAL-CI: rmmod failed\n");
+	if (leaks)
+		(void)kmemleak_scan("scan-unloaded");
+}
+
 void _start(void)
 {
 	long fd, ret;
@@ -184,6 +256,7 @@ void _start(void)
 		if (ret == 0) {
 			print_demand();
 			print_devnode_mode();
+			unload();
 		}
 	}
 	/*

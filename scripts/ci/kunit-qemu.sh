@@ -38,7 +38,11 @@ clang --target=aarch64-linux-gnu -ffreestanding -nostdlib -static -O2 \
 python3 "$ROOT/scripts/ci/mkcpio.py" "$OUT/initramfs.cpio" "$OUT/init" "$ROOT/kdal.ko"
 
 echo "== device tree with a kdal,device node"
-QEMU_MACHINE=(-M virt -cpu cortex-a72 -smp 2 -m 512 -nographic -no-reboot -nic none)
+# the debug kernel (docs/kunit-debug-20261225.md) needs more memory (KASAN's
+# shadow, kmemleak's pool) and time
+QEMU_MEM=${KDAL_QEMU_MEM:-512}
+QEMU_TIMEOUT=${KDAL_QEMU_TIMEOUT:-300}
+QEMU_MACHINE=(-M virt -cpu cortex-a72 -smp 2 -m "$QEMU_MEM" -nographic -no-reboot -nic none)
 qemu-system-aarch64 "${QEMU_MACHINE[@]}" -machine dumpdtb="$OUT/virt.dtb" >/dev/null 2>&1
 dtc -q -I dtb -O dts -o "$OUT/virt.dts" "$OUT/virt.dtb"
 python3 - "$OUT/virt.dts" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
@@ -112,7 +116,7 @@ PY
 dtc -q -I dts -O dtb -o "$OUT/kdal.dtb" "$OUT/virt.dts"
 
 echo "== boot in QEMU"
-timeout 300 qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
+timeout "$QEMU_TIMEOUT" qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
 	-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
 	-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/console.raw" 2>&1 || true
 tr -d '\r' <"$OUT/console.raw" >"$OUT/console.log"
@@ -215,6 +219,51 @@ PY
 		echo "init order: FAIL (gpu driver line ${gpu:-none}, /dev/kdal line ${dev:-none})"
 		fail=1
 	fi
+	# the module unloads, so its exit path runs under the same checks
+	# (docs/kunit-debug-20261225.md, D3)
+	if grep -q "KDAL-CI: rmmod ok" "$log"; then
+		echo "unload: rmmod ok"
+	else
+		echo "unload: FAIL (no 'rmmod ok')"
+		fail=1
+	fi
+	# kmemleak (debug kernel only): no unreferenced object KDAL allocated
+	if grep -q "KDAL-LEAK| " "$log"; then
+		if python3 - "$log" <<'PY'; then
+import re, sys
+# objects per scan; after the unload KDAL's frames print as bare addresses
+# ("0x..."), so an object new there with such a frame counts as KDAL's too
+scans, cur = {}, None
+for line in open(sys.argv[1], errors="replace"):
+    m = re.search(r"KDAL-LEAK\| (.*)", line)
+    if not m:
+        continue
+    text = m.group(1).strip()
+    if text.startswith("scan-"):
+        scan = scans.setdefault(text, {})
+    elif text.startswith("unreferenced object"):
+        cur = scan.setdefault(text.split()[2], [])
+        cur.append(text)
+    elif cur is not None and text != "end":
+        cur.append(text)
+loaded = scans.get("scan-loaded", {})
+ours = [b for b in loaded.values() if any("kdal" in t for t in b)]
+for addr, b in scans.get("scan-unloaded", {}).items():
+    bare = any(re.fullmatch(r"(\[<[0-9a-f]+>\] )?0x[0-9a-f]+", t) for t in b)
+    if addr not in loaded and (bare or any("kdal" in t for t in b)):
+        ours.append(b)
+total = len(set(loaded) | set(scans.get("scan-unloaded", {})))
+print(f"kmemleak: {total} unreferenced objects, {len(ours)} KDAL's")
+for b in ours[:3]:
+    print("  " + "\n  ".join(b[:12]))
+sys.exit(1 if ours else 0)
+PY
+			echo "kmemleak: no KDAL object"
+		else
+			echo "kmemleak: FAIL"
+			fail=1
+		fi
+	fi
 	# a SoC glue clock with no provider does not fail the load (A3-K4, M2)
 	if grep -q "kdal: SoC glue: clock not available (-517)" "$log"; then
 		echo "soc glue: M2 holds (deferred clock, load went on)"
@@ -246,7 +295,7 @@ boots=${KDAL_KUNIT_BOOTS:-0}
 if [ "$boots" -gt 0 ]; then
 	bad=0
 	for i in $(seq 1 "$boots"); do
-		timeout 300 qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
+		timeout "$QEMU_TIMEOUT" qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
 			-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
 			-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/stress.raw" 2>&1 || true
 		tr -d '\r' <"$OUT/stress.raw" >"$OUT/stress.log"
