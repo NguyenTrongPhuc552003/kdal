@@ -203,7 +203,11 @@ static int kmemleak_scan(const char *when)
 	if (fd < 0)
 		return 0; /* no kmemleak in this kernel */
 	pause_s(6);
-	sys3(NR_WRITE, fd, (long)"scan", 4);
+	/* a kmemleak that turned itself off refuses the scan: say so, or the
+	 * empty result would read as no leak */
+	say(sys3(NR_WRITE, fd, (long)"scan", 4) == 4 ?
+		    "KDAL-CI: kmemleak scan ok\n" :
+		    "KDAL-CI: kmemleak scan refused\n");
 	sys3(NR_CLOSE, fd, 0, 0);
 	fd = sys4(NR_OPENAT, AT_FDCWD, (long)"/d/k/kmemleak", O_RDONLY, 0);
 	kmsg = sys4(NR_OPENAT, AT_FDCWD, (long)"/dev/kmsg", O_WRONLY, 0);

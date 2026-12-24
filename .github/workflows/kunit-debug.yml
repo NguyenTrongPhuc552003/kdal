@@ -45,10 +45,10 @@ jobs:
       - name: The debug kernel
         id: debug
         run: |
-          scripts/ci/kernel-debug.sh "${{ steps.kernel.outputs.kdir }}" | tail -3 > build/debug-paths
+          scripts/ci/kernel-debug.sh "${{ steps.kernel.outputs.kdir }}" | tail -2 > build/debug-paths
           cat build/debug-paths
-          echo "kdir=$(sed -n 2p build/debug-paths)" >> "$GITHUB_OUTPUT"
-          echo "image=$(sed -n 3p build/debug-paths)" >> "$GITHUB_OUTPUT"
+          echo "kdir=$(sed -n 1p build/debug-paths)" >> "$GITHUB_OUTPUT"
+          echo "image=$(sed -n 2p build/debug-paths)" >> "$GITHUB_OUTPUT"
       - name: KUnit on it
         env:
           KDAL_QEMU_MEM: "2048"

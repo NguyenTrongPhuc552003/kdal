@@ -227,7 +227,13 @@ PY
 		echo "unload: FAIL (no 'rmmod ok')"
 		fail=1
 	fi
-	# kmemleak (debug kernel only): no unreferenced object KDAL allocated
+	# kmemleak (debug kernel only): it scanned, and found no unreferenced
+	# object KDAL allocated
+	grep -E "kmemleak: |KDAL-CI: kmemleak" "$log" | grep -v "KDAL-LEAK" | head -5 || true
+	if grep -q "KDAL-CI: kmemleak scan refused" "$log"; then
+		echo "kmemleak: FAIL (the scan was refused: kmemleak is off)"
+		fail=1
+	fi
 	if grep -q "KDAL-LEAK| " "$log"; then
 		if python3 - "$log" <<'PY'; then
 import re, sys
