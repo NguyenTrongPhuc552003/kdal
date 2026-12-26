@@ -197,6 +197,22 @@
         "seeds": [
           "examples/kdc_hello"
         ]
+      },
+      {
+        "name": "fuzz_dtgen",
+        "binary": "fuzz_dtgen",
+        "seeds": [
+          "lang/stdlib",
+          "tests/dtgen"
+        ]
+      },
+      {
+        "name": "fuzz_lint",
+        "binary": "fuzz_lint",
+        "seeds": [
+          "examples/kdc_hello",
+          "lang/stdlib"
+        ]
       }
     ]
   }
