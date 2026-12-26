@@ -43,6 +43,28 @@ target_include_directories(kdality PRIVATE
 	${CMAKE_SOURCE_DIR}/compiler/include)
 target_link_libraries(kdality PRIVATE kdalc_lib)
 
+# libFuzzer targets for kdality's dt-gen and lint (KDAL_FUZZ, clang; the
+# option is declared in compiler/). The weekly quality gate runs them with
+# the compiler's fuzz_lex_parse (A4-K1, docs/a4-tool-fuzz-20261226.md).
+if(KDAL_FUZZ)
+	set(_KDAL_TOOL_FUZZ_SAN -fsanitize=fuzzer,address,undefined
+		-fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+	foreach(_t dtgen lint)
+		add_executable(fuzz_${_t} tools/kdality/fuzz/fuzz_${_t}.c
+			tools/kdality/${_t}.c)
+		target_compile_options(fuzz_${_t} PRIVATE ${_KDAL_TOOL_FUZZ_SAN}
+			-D_DEFAULT_SOURCE)
+		target_link_options(fuzz_${_t} PRIVATE ${_KDAL_TOOL_FUZZ_SAN})
+		target_compile_definitions(fuzz_${_t} PRIVATE
+			KDAL_VERSION_STRING="${_KDAL_VER}"
+			KDALITY_STDLIB_SOURCE="${CMAKE_SOURCE_DIR}/lang/stdlib")
+		target_include_directories(fuzz_${_t} PRIVATE
+			${CMAKE_SOURCE_DIR}/include
+			${CMAKE_SOURCE_DIR}/compiler/include)
+		target_link_libraries(fuzz_${_t} PRIVATE kdalc_lib)
+	endforeach()
+endif()
+
 # kdc language examples (optional, requires kdality compile)
 option(KDAL_ENABLE_KDC_EXAMPLES "Build .kdc language examples" OFF)
 if(KDAL_ENABLE_KDC_EXAMPLES)
