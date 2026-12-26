@@ -2,7 +2,7 @@
   "schema": "haven-gate-config/1",
   "engine": {
     "repo": "https://github.com/NguyenTrongPhuc552003/haven.git",
-    "commit": "80b9f3b867d54215098f2c24f5edbee78512b37c"
+    "commit": "dac7f30882b8e9db4e93d7488858dca68d68963d"
   },
   "c_paths": [
     "src",
