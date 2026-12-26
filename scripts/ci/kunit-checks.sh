@@ -25,9 +25,14 @@ check_boot() {
 		*) fail=1 ;;
 		esac
 	done
-	# the report's own lines, tagged (scripts/ci/demand-extract.py)
-	python3 "$ROOT/scripts/ci/demand-extract.py" "$log" "$json" || true
-	if python3 - "$json" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
+	# the report's own lines, tagged (scripts/ci/demand-extract.py). The
+	# file goes first: a boot whose report does not parse must not be
+	# checked against the previous boot's file (R4-3)
+	rm -f "$json"
+	if ! python3 "$ROOT/scripts/ci/demand-extract.py" "$log" "$json"; then
+		echo "demand: FAIL (no report that parses in $log)"
+		fail=1
+	elif python3 - "$json" "$ROOT/scripts/ci/qemu-test-device.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 t = json.load(open(sys.argv[2]))
@@ -81,8 +86,9 @@ PY
 		echo "devnode: FAIL ($(grep -o 'KDAL-CI: [a-z/ ]*dev[a-z/ ]*[0-9]*' "$log" | head -1))"
 		fail=1
 	fi
-	# a report cut by the init program's buffer or by a kernel log record (KD-06)
-	if grep -q "KDAL-CI: demand" "$log"; then
+	# a report cut by the init program's buffer or a line by its record
+	# size (KD-06; the second message changed name in kdal #84, R4-4)
+	if grep -qE "KDAL-CI: (demand truncated|report line too long)" "$log"; then
 		echo "demand: FAIL (truncated report or line)"
 		fail=1
 	fi
@@ -114,6 +120,25 @@ PY
 	grep -E "kmemleak: |KDAL-CI: kmemleak" "$log" | grep -v "KDAL-LEAK" | head -5 || true
 	if grep -q "KDAL-CI: kmemleak scan refused" "$log"; then
 		echo "kmemleak: FAIL (the scan was refused: kmemleak is off)"
+		fail=1
+	fi
+	# a kernel with kmemleak, or the debug job (KDAL_KUNIT_KMEMLEAK=1),
+	# must show both scans; a report cut or not read is no result (R4-8)
+	scans=$(grep -c "KDAL-CI: kmemleak scan ok" "$log" || true)
+	if [ "${KDAL_KUNIT_KMEMLEAK:-0}" = 1 ] || grep -q "kmemleak: Kernel memory leak detector initialized" "$log"; then
+		if [ "$scans" -ge 2 ]; then
+			echo "kmemleak: scanned ($scans scans)"
+		else
+			echo "kmemleak: FAIL (no scan: $scans of 2 'scan ok' lines)"
+			fail=1
+		fi
+	fi
+	if grep -q "KDAL-CI: kmemleak report truncated" "$log"; then
+		echo "kmemleak: FAIL (report truncated at the init program's buffer)"
+		fail=1
+	fi
+	if grep -q "KDAL-CI: cannot read kmemleak" "$log"; then
+		echo "kmemleak: FAIL (cannot read the kmemleak report)"
 		fail=1
 	fi
 	if grep -q "KDAL-LEAK| " "$log"; then

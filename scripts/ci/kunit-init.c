@@ -200,8 +200,11 @@ static int kmemleak_scan(const char *when)
 	sys3(NR_MKDIRAT, AT_FDCWD, (long)"/d/k", 0700);
 	sys5(NR_MOUNT, (long)"debugfs", (long)"/d/k", (long)"debugfs", 0, 0);
 	fd = sys4(NR_OPENAT, AT_FDCWD, (long)"/d/k/kmemleak", O_WRONLY, 0);
-	if (fd < 0)
-		return 0; /* no kmemleak in this kernel */
+	if (fd < 0) {
+		/* no kmemleak in this kernel: said, so the debug job fails (R4-8) */
+		say("KDAL-CI: no kmemleak\n");
+		return 0;
+	}
 	pause_s(6);
 	/* two scans: kmemleak reports an object only when its contents did not
 	 * change since the scan before (the first scan records them). A
@@ -226,6 +229,8 @@ static int kmemleak_scan(const char *when)
 	while (len < (long)sizeof(buf) &&
 	       (n = sys3(NR_READ, fd, (long)(buf + len), sizeof(buf) - len)) > 0)
 		len += n;
+	if (len == (long)sizeof(buf))
+		say("KDAL-CI: kmemleak report truncated\n"); /* R4-8 */
 	for (long i = 0; i < len; i++) {
 		if (buf[i] == '\n') {
 			report_tag(kmsg, "KDAL-LEAK| ", buf + start, i - start);

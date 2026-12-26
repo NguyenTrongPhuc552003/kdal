@@ -53,6 +53,8 @@ jobs:
         env:
           KDAL_QEMU_MEM: "2048"
           KDAL_QEMU_TIMEOUT: "900"
+          # the debug kernel has kmemleak: both scans must show (R4-8)
+          KDAL_KUNIT_KMEMLEAK: "1"
         run: scripts/ci/kunit-qemu.sh "${{ steps.debug.outputs.kdir }}" "${{ steps.debug.outputs.image }}" build/kunit-debug
       - name: The console log on failure
         if: failure()

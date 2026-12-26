@@ -195,7 +195,7 @@ jobs:
           id=
           for _ in $(seq 10); do
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p)
+              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p) || id= # an error retries too (R4-9)
             [ -n "$id" ] && break
             sleep 3
           done

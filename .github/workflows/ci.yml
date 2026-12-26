@@ -79,6 +79,9 @@ jobs:
         uses: ./.github/actions/kernel-tree
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+      # the checks themselves on made-up logs first (R4-3, R4-4, R4-8)
+      - name: KUnit checks on made-up logs
+        run: scripts/ci/test-kunit-checks.sh
       - name: Build kdal.ko with KUnit and run it in QEMU
         run: scripts/ci/kunit-qemu.sh "${{ steps.kernel.outputs.kdir }}" "${{ steps.kernel.outputs.image }}" build/kunit
       - name: Show the console log on failure
