@@ -33,7 +33,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Version strings and changelog
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "FAIL: '$VERSION' is not X.Y.Z"; exit 1; }
@@ -73,7 +73,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       KDAL_TARGET_TRIPLET: ${{ matrix.os }}-${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Cross compiler
         if: matrix.pkg
         run: |
@@ -93,7 +93,7 @@ jobs:
           test -f "$sdk/lib/libkdalc.a" && test -f "$sdk/share/kdal/vim/filetype.lua"
           mkdir -p out
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/release/tar-clean.py "out/$sdk.tar.gz" "$sdk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sdk-${{ matrix.os }}-${{ matrix.arch }}
           path: out/
@@ -106,7 +106,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Source tarball
         run: |
           mkdir -p out
@@ -128,7 +128,7 @@ jobs:
           docker run --rm -v "$PWD/rpm:/root/rpmbuild" fedora:latest \
             sh -c 'dnf install -y -q rpm-build cmake gcc make && rpmbuild -bb /root/rpmbuild/SPECS/kdal.spec'
           cp rpm/RPMS/*/*.rpm out/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
       - name: VS Code extension (packaged, not published)
@@ -138,7 +138,7 @@ jobs:
           npm run compile
           npx @vscode/vsce package --no-dependencies
           mv ./*.vsix "$GITHUB_WORKSPACE/out/"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages
           path: out/
@@ -156,8 +156,8 @@ jobs:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
