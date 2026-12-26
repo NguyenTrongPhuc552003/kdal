@@ -47,6 +47,7 @@ good_log() { # a log whose demand report is the one above
 # expect NAME LOG JSON PATTERN: check_boot's output holds PATTERN
 expect() {
 	local out
+	# shellcheck disable=SC2034 # check_boot reads and sets it
 	fail=0
 	out=$(check_boot "$2" "$3" 2>&1 || true)
 	if grep -qE "$4" <<<"$out"; then

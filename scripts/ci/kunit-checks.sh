@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+# shellcheck shell=bash disable=SC2034 # fail is check_boot's result: the caller reads it
 # check_boot for scripts/ci/kunit-qemu.sh, in its own file so that
 # scripts/ci/test-kunit-checks.sh can run it on made-up logs (R4-3, R4-4,
 # R4-8, docs/r4-kdal-20261226.md). Sourced, not run: it needs ROOT and
