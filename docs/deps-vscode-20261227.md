@@ -27,5 +27,5 @@ exposure, not an exploit].
 |---|---|---|
 | D1 | `npm audit` after the change | **0 vulnerabilities** (before: 62 alerts on GitHub; `npm audit` after `npm update` alone: 12) [F, local] |
 | D2 | `npm run compile`, `vsce package --no-dependencies` with Node 22 | **holds**: 19 files, 44.9 KB, the same file list as before [F, local] |
-| D3 | the new CI job with Node 24 on this pull request | (to fill) |
-| D4 | GitHub's alert count after the merge | (to fill) |
+| D3 | the new CI job with Node 24 on this pull request | **holds**: ci run 52115613892, the extension packaged [F] |
+| D4 | GitHub's alert count after the merge | **0 open** (from 62) [F] |
