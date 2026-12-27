@@ -130,7 +130,7 @@ jobs:
           cp rpm/RPMS/*/*.rpm out/
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '24' # vsce 4 needs Node 22 or later; Node 20 ended in April 2026
       - name: VS Code extension (packaged, not published)
         working-directory: editor/vscode/kdal-lang
         run: |
