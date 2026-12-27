@@ -152,13 +152,34 @@ jobs:
       - name: The runner-retry decision (docs/ci-runner-retry-20261219.md, Q1)
         run: python3 -m unittest -v scripts/ci/test_runner_retry.py
 
+  # The VS Code extension, packaged as the release does (not published):
+  # its tools come from npm, so a lockfile change is built here first
+  vscode:
+    name: VS Code extension packaged (not published)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm ci, compile, package
+        working-directory: editor/vscode/kdal-lang
+        run: |
+          npm ci
+          npm run compile
+          npx @vscode/vsce package --no-dependencies
+          ls -l ./*.vsix
+
   # The one check main's ruleset requires: every job above passed (a new
   # job is required by being listed in needs, not in the ruleset; the
   # ruleset's own list had left out the end-to-end suites, which then
   # failed on main for a day after #61).
   ci-ok:
     name: ci ok
-    needs: [quality-gate, build-and-smoke, e2e, kunit, module-6-6, dkms]
+    needs: [quality-gate, build-and-smoke, e2e, kunit, module-6-6, dkms, vscode]
     if: always()
     runs-on: ubuntu-24.04
     steps:
