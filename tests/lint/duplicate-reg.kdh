@@ -1,0 +1,10 @@
+// duplicate-reg.kdh - a duplicate register and a bitfield range 7..3:
+// lint and dt-gen fail (K5-4, scripts/e2e/test_compiler.sh, dtgen-check.sh)
+device sensor2 {
+    compatible "acme,sensor2";
+    registers {
+        CTRL: u32 @ 0x00 rw;
+        CTRL: u32 @ 0x04 rw;
+        IRQ: bitfield @ 0x08 rw { en: 7..3; };
+    }
+}

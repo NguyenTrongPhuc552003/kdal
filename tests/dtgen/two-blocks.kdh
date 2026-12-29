@@ -1,0 +1,12 @@
+// two-blocks.kdh - a second register block: an error, not the first block
+// replaced (K5-3, scripts/ci/dtgen-check.sh)
+device twoblk {
+    compatible "acme,twoblk";
+    registers {
+        BIG: u32 @ 0x2000 rw;
+    }
+    register_map {
+        CTRL 0x00 rw;
+        DATA rw;
+    }
+}

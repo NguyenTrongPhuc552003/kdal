@@ -1,0 +1,11 @@
+// keyword-regs.kdh - registers named with keywords (config, level): an error
+// with the line, not two registers left out (K5-3, scripts/ci/dtgen-check.sh)
+device sensor {
+    compatible "acme,sensor";
+    register_map {
+        ctrl   0x000 rw;
+        status 0x004 ro;
+        config 0x800 rw;
+        level  0x804 ro;
+    }
+}

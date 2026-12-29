@@ -161,6 +161,66 @@ else
 	bad "a register past 2^64 refused without the message: $(cat "$OUT/end.out")"
 fi
 
+# K5-2 to K5-4 (docs/a5-kdal-tools-20261229.md)
+LED="$ROOT/tests/dtgen/led.kdh"
+# gives NAME PATTERN ARGS...: dt-gen ARGS succeeds and led.dtso holds PATTERN
+gives() {
+	name=$1
+	want=$2
+	shift 2
+	rm -rf "$OUT/k5"
+	if "$KDALITY" dt-gen -o "$OUT/k5" "$@" >"$OUT/k5.out" 2>&1 &&
+		grep -q "$want" "$OUT/k5"/*.dtso; then
+		echo "ok: $name"
+	else
+		bad "$name: $(cat "$OUT/k5.out"; cat "$OUT/k5"/*.dtso 2>/dev/null | grep -E '@|reg =|interrupts')"
+	fi
+}
+# refuses NAME MESSAGE ARGS...: dt-gen ARGS fails with MESSAGE, writes no file
+refuses() {
+	name=$1
+	want=$2
+	shift 2
+	rm -rf "$OUT/k5"
+	if "$KDALITY" dt-gen -o "$OUT/k5" "$@" >"$OUT/k5.out" 2>&1; then
+		bad "$name: accepted"
+	elif ! grep -qF -- "$want" "$OUT/k5.out"; then
+		bad "$name: refused without '$want': $(cat "$OUT/k5.out")"
+	elif ls "$OUT/k5"/*.dtso >/dev/null 2>&1; then
+		bad "$name: refused, but wrote $(ls "$OUT/k5")"
+	else
+		echo "ok: $name"
+	fi
+}
+# K5-2: an option dt-gen does not know is refused (it used to be dropped);
+# a long option's value may follow '='; --base-addr is hexadecimal
+gives "--irq=7 is honoured" "interrupts = <0x0 7 0x4>;" "$LED" --irq=7
+gives "--interrupt-cells=4 is honoured" "interrupts = <0x0 7 0x4 0x0>;" "$LED" --irq 7 --interrupt-cells=4
+gives "--base-addr=0x40010000 is honoured" "led@40010000 {" "$LED" --base-addr=0x40010000
+gives "--base-addr 40010000 is hexadecimal" "reg = <0x0 0x40010000 0x0 0x100>;" "$LED" --base-addr 40010000
+gives "--base-addr 010000 is hexadecimal, not octal" "led@10000 {" "$LED" --base-addr 010000
+for opt in --bogus -x --bogus=1 --irqs=7 -o=dir; do
+	refuses "unknown option $opt" "unknown option '$opt'" "$LED" "$opt"
+done
+refuses "an option's value missing" "missing value for '--irq'" "$LED" --irq
+refuses "two inputs" "more than one input" "$LED" "$LED"
+refuses "--base-addr 0x40010010 (not 4 KiB aligned)" "is not 4 KiB aligned" "$LED" --base-addr 0x40010010
+refuses "--base-addr 4001000g" "invalid value for '--base-addr'" "$LED" --base-addr 4001000g
+refuses "--base-addr 0x" "invalid value for '--base-addr'" "$LED" --base-addr 0x
+# the range [base, base + size) must end at 2^64 at most: 0x1000 bytes at
+# 0xfffffffffffff000 fit, 0x1004 do not
+gives "a range that ends at 2^64" "reg = <0xffffffff 0xfffff000 0x0 0x1000>;" "$OUT/wide.kdh" --base-addr 0xfffffffffffff000
+sed 's/u64 @ 0xff8/u32 @ 0x1000/' "$OUT/wide.kdh" >"$OUT/past.kdh"
+refuses "a range past 2^64" "ends past 2^64" "$OUT/past.kdh" --base-addr 0xfffffffffffff000
+# K5-3: a register named with a keyword, a second register block, a second
+# device and a register without an offset are errors, not left out
+refuses "registers named config and level" "expected a register name, got 'config' (a keyword)" "$ROOT/tests/dtgen/keyword-regs.kdh"
+refuses "a second register block" "a second register block ('register_map'); the first is at line" "$ROOT/tests/dtgen/two-blocks.kdh"
+refuses "a second device" "unexpected 'device'" "$ROOT/tests/dtgen/two-devices.kdh"
+refuses "a register without an offset" "register 'DATA' of 'nooff' has no offset" "$ROOT/tests/dtgen/no-offset.kdh"
+# K5-4: dt-gen runs the semantic analysis
+refuses "a duplicate register" "duplicate register name 'CTRL'" "$ROOT/tests/lint/duplicate-reg.kdh"
+
 if [ "$FAILS" -ne 0 ]; then
 	echo "dt-gen check: $FAILS failed"
 	exit 1
