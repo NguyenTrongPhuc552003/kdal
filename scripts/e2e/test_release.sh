@@ -26,6 +26,14 @@ for script in scripts/release/bump_version.sh; do
 	assert_cmd "$script is valid shell" sh -n "$E2E_ROOT/$script"
 done
 
+# the release workflow's draft step on a fake gh: a version with a draft or
+# a release is refused (K5-7, docs/a5-kdal-20261229.md)
+if bash "$E2E_ROOT/scripts/release/test-draft-release.sh" >"$SANDBOX/draft.out" 2>&1; then
+	e2e_pass "draft-release.sh: a rerun cannot add a second draft"
+else
+	e2e_fail "draft-release.sh: $(grep FAIL "$SANDBOX/draft.out" | head -3)"
+fi
+
 # Optional release scripts
 for script in scripts/release/generate_changelog.sh \
 	scripts/release/update_homebrew_sha.sh; do

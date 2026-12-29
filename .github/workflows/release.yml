@@ -185,21 +185,13 @@ jobs:
           } > notes.md
       - name: Nothing private in the assets or the notes
         run: python3 scripts/release/check-public-assets.py dist notes.md
+      # refused when v$VERSION has a release or a draft, so a rerun cannot
+      # add a second draft and test the first one's assets (K5-7,
+      # docs/a5-kdal-20261229.md); the id is the one release for the tag
       - name: Draft release
         id: draft
         run: |
-          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
-            --title "v$VERSION [untested]" --notes-file notes.md
-          # the list can lag the create by seconds (HAVEN try-release run
-          # 50467565989 missed its own draft): ask for 30 s
-          id=
-          for _ in $(seq 10); do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p) || id= # an error retries too (R4-9)
-            [ -n "$id" ] && break
-            sleep 3
-          done
-          [ -n "$id" ] || { echo "FAIL: no draft for v$VERSION"; exit 1; }
+          id=$(scripts/release/draft-release.sh "$VERSION" "$GITHUB_SHA" notes.md dist/*)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   test:
