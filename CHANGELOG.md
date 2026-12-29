@@ -25,6 +25,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- Audit K5, the tools (`docs/a5-kdal-tools-20261229.md`): `kdality dt-gen`
+  refuses an option it does not know, takes `--opt=value`, reads
+  `--base-addr` as hexadecimal and refuses an unaligned base or a range
+  past 2^64 (K5-2); a register named with a keyword, a second register
+  block, a second device and (for dt-gen) a register without an offset are
+  errors, not left out (K5-3); `lint` and `dt-gen` fail on a header's
+  semantic errors, and lint checks 256 registers instead of 32 (K5-4).
+
 - `kdality help`, `-h` and `--help` work without the module loaded, and
   `kdality version` prints the version from `VERSION`.
 
