@@ -36,13 +36,18 @@ typedef struct {
 typedef struct {
 	sym_t entries[SYMTAB_MAX];
 	int count;
+	int full; /* a name did not fit: reported once (K5-4) */
 } symtab_t;
 
+/* A name that does not fit is counted in full: it is then not checked
+ * for duplicates or access, so kdal_sema reports it as an error. */
 static void symtab_push(symtab_t *st, const char *name, sym_kind_t kind,
 			int width, kdal_access_t access)
 {
-	if (st->count >= SYMTAB_MAX)
+	if (st->count >= SYMTAB_MAX) {
+		st->full++;
 		return;
+	}
 	sym_t *s = &st->entries[st->count++];
 	s->name = name;
 	s->kind = kind;
@@ -331,10 +336,20 @@ int kdal_sema(kdal_file_node_t *file, const char *filename)
 		const kdal_device_node_t *dev =
 			(const kdal_device_node_t *)file->device;
 		sema_populate_device(&sema, dev);
+		if (sema.globals.full) {
+			kdal_error(filename, file->device->line,
+				   file->device->col,
+				   "more than %d registers, signals, capabilities "
+				   "and config fields: %d not checked",
+				   SYMTAB_MAX, sema.globals.full);
+			sema.errors++;
+		}
 	}
 
+	/* a .kdh only: its device's errors (duplicate names, bitfield
+	 * ranges) are the result; they used to be returned as 0 (K5-4) */
 	if (!file->driver)
-		return 0; /* .kdh only - nothing to check */
+		return sema.errors > 0 ? -sema.errors : 0;
 
 	const kdal_driver_node_t *drv =
 		(const kdal_driver_node_t *)file->driver;
