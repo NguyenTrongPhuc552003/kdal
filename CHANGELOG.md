@@ -31,6 +31,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - `kdalup install` puts `KDAL_HOME`'s `bin` on the PATH it writes into the
   shell profile; it wrote `$HOME/.kdal/bin` whatever `KDAL_HOME` said.
 
+- Audit K5, the module and CI (`docs/a5-kdal-20261229.md`): the KUnit init
+  program turns /dev/kmsg's rate limit off, so the demand report is whole
+  without `printk.devkmsg=on` (K5-1); a `kdal,device` node under a disabled
+  bus is no longer mapped (K5-5); the KUnit checks fail on skipped cases
+  and check the exact region set (K5-6); the release workflow refuses a
+  version that has a release or a draft (K5-7); debugfs is created last
+  (K5-8); the demand report counts out-of-range interrupts in
+  `other-interrupts` and IOMMU specifiers of more than one cell in the new
+  `other-iommus` (K5-9); a DT device is named by its node's path, so
+  `dup@0` on two buses gives two devices (K5-10).
+
 ## [0.2.0] - 2026-11-24
 
 Changes since v0.1.0. The language, compiler and editor plugins (`lang/`,
