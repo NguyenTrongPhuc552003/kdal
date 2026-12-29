@@ -68,4 +68,12 @@ the repository gives the same dt-gen and lint exit status as at `main`.
 
 ## CI
 
-(Filled in after the pull request's run.)
+Pull request #95 at `a8801ac`, every check passed [F, CI]: the smoke tests
+and the e2e job ran `dtgen-check.sh` ("dt-gen check: all passed", T1 to T7
+and T9), the compiler suite passed 52 of 52 with "kdality lint: a duplicate
+register is E003, exit 1" and "W003 on a header's 40th register" (T8,
+T10), and eight suites passed. The quality gate: no new CRITICAL or MAJOR
+finding (MAJOR 183, one fewer than `main`'s 184: an ignored `fprintf`
+result in dt-gen's old option parser is gone; MINOR 57). The
+`clang-analyzer-valist.Uninitialized` report of a local clang-tidy 18 run
+did not appear with the gate's pinned 23.1.
