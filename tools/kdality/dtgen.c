@@ -4,7 +4,7 @@
  *
  * Generates a Device Tree Source overlay (.dtso) from a .kdh device header.
  *
- *   kdality dt-gen <file.kdh> [-o <outdir>] [--base-addr <addr>] [--irq <num>]
+ *   kdality dt-gen <file.kdh> [-o <outdir>] [--base-addr <hex>] [--irq <num>]
  *
  * This replaces manual DT overlay writing - newcomers can describe their
  * device in .kdh and auto-generate the DT binding. The .kdh is read by the
@@ -108,17 +108,14 @@ static FILE *open_output_in_dir(const char *outdir, const char *filename,
 
 /* ── From the AST ────────────────────────────────────────────────── */
 
-/* The registers block's declarations that have an offset ("@" or the
- * simplified form's number), one after the other. */
+/* The registers block's declarations, one after the other; each has an
+ * offset ("@" or the simplified form's number) once no_offset() found
+ * none without (K5-3). */
 static const kdal_reg_decl_node_t *next_reg(const kdal_ast_t *r)
 {
 	for (; r; r = r->next) {
-		const kdal_reg_decl_node_t *reg =
-			(const kdal_reg_decl_node_t *)r;
-
-		if (r->type == KDAL_NODE_REGISTER_DECL &&
-		    reg->offset != UINT64_MAX)
-			return reg;
+		if (r->type == KDAL_NODE_REGISTER_DECL)
+			return (const kdal_reg_decl_node_t *)r;
 	}
 	return NULL;
 }
@@ -126,6 +123,20 @@ static const kdal_reg_decl_node_t *next_reg(const kdal_ast_t *r)
 static const kdal_reg_decl_node_t *first_reg(const kdal_device_node_t *dev)
 {
 	return dev->registers ? next_reg(dev->registers->child) : NULL;
+}
+
+/* The first register with no offset, or NULL. The overlay places every
+ * register in its reg range, so one without an offset cannot be listed or
+ * sized; it used to be left out without a word (K5-3,
+ * docs/a5-kdal-tools-20261229.md). */
+static const kdal_reg_decl_node_t *no_offset(const kdal_device_node_t *dev)
+{
+	for (const kdal_reg_decl_node_t *reg = first_reg(dev); reg;
+	     reg = next_reg(reg->base.next)) {
+		if (reg->offset == UINT64_MAX)
+			return reg;
+	}
+	return NULL;
 }
 
 /* A register's bytes: its width, or for a bitfield 4, 8 when a member uses
@@ -236,6 +247,39 @@ static void write_node_props(FILE *fp, const kdal_device_node_t *dev,
 	}
 }
 
+/* 0 when every register has an offset, the registers end below 2^64 and
+ * the overlay's range [base, base + size) does too (K5-2, K5-3); -1 with a
+ * message otherwise. */
+static int check_regs(const kdal_device_node_t *dev, const struct dtgen_opts *o)
+{
+	const kdal_reg_decl_node_t *reg = no_offset(dev);
+	unsigned long long size;
+
+	if (reg) {
+		(void)fprintf(stderr,
+			      "dt-gen: %d:%d: register '%s' of '%s' has no offset "
+			      "('@ <offset>', or the number after the name in "
+			      "register_map)\n",
+			      reg->base.line, reg->base.col, reg->name, dev->name);
+		return -1;
+	}
+	size = reg_size(dev);
+	if (size == 0) {
+		(void)fprintf(stderr,
+			      "dt-gen: a register of '%s' ends past 2^64\n",
+			      dev->name);
+		return -1;
+	}
+	if (size - 1 > ULLONG_MAX - (unsigned long long)o->base_addr) {
+		(void)fprintf(stderr,
+			      "dt-gen: --base-addr 0x%lx plus the reg size 0x%llx "
+			      "ends past 2^64\n",
+			      o->base_addr, size);
+		return -1;
+	}
+	return 0;
+}
+
 static int generate_dtso(const kdal_device_node_t *dev,
 			 const struct dtgen_opts *o, char *path,
 			 size_t path_size)
@@ -251,12 +295,8 @@ static int generate_dtso(const kdal_device_node_t *dev,
 			      dev->name ? dev->name : "");
 		return -1;
 	}
-	if (reg_size(dev) == 0) {
-		(void)fprintf(stderr,
-			      "dt-gen: a register of '%s' ends past 2^64\n",
-			      dev->name);
+	if (check_regs(dev, o))
 		return -1;
-	}
 	if (snprintf(filename, sizeof(filename), "%s.dtso", dev->name) >=
 	    (int)sizeof(filename)) {
 		(void)fprintf(stderr, "dt-gen: output filename too long\n");
@@ -317,12 +357,14 @@ static void dtgen_help(void)
 		"Generate a Device Tree Source overlay from a .kdh device header.\n\n"
 		"Options:\n"
 		"  -o <dir>           output directory (default: .)\n"
-		"  --base-addr <hex>  base MMIO address (default: 0x10000000)\n"
+		"  --base-addr <hex>  base MMIO address, hexadecimal with or without\n"
+		"                     0x, 4 KiB aligned (default: 0x10000000)\n"
 		"  --irq <num>        GIC SPI number, INTID minus 32, 0 to 987\n"
 		"                     (default: none)\n"
 		"  --interrupt-cells <3|4>  the GIC's #interrupt-cells: 3 (QEMU virt,\n"
 		"                     default) or 4 (CIX P1, a PPI partition cell)\n"
 		"  -h, --help         show this help\n\n"
+		"A long option's value may follow it or an '=' (--irq=7).\n\n"
 		"Example:\n"
 		"  kdality dt-gen myled.kdh -o dtbs/ --base-addr 0x40010000 --irq 7\n\n"
 		"Output:\n"
@@ -333,67 +375,140 @@ static void dtgen_help(void)
 
 /* ── main entry ──────────────────────────────────────────────────── */
 
-/* The number after option `name` into *out, from argv[*argi] (moved on):
- * 0, or -1 with a message when it is missing or not in [min, max]. */
-static int opt_number(int argc, char *const argv[], int *argi, const char *name,
-		      int base, unsigned long min, unsigned long max,
-		      const char *range, unsigned long *out)
-{
-	const char *v;
+/* A numeric option: its name, base and range, and the range as the
+ * message says it. */
+struct num_opt {
+	const char *name;
+	int base;
+	unsigned long min, max;
+	const char *range;
+};
 
-	if (*argi >= argc) {
-		(void)fprintf(stderr, "dt-gen: missing value for '%s'\n", name);
-		return -1;
-	}
-	v = argv[*argi];
-	*argi += 1;
-	if (parse_number(v, base, out, max) || *out < min) {
+static const struct num_opt base_opt = { "--base-addr", 16, 0, ULONG_MAX,
+					 " (hexadecimal, 0x optional)" };
+/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32 to 1019, so the SPI
+ * number is 0 to 987 (KD-12) */
+static const struct num_opt irq_opt = { "--irq", 10, 0, 987,
+					" (SPI number, 0 to 987)" };
+static const struct num_opt cells_opt = { "--interrupt-cells", 10, 3, 4,
+					  " (3 or 4)" };
+
+/* The number in v into *out: 0, or -1 with a message when it is not in
+ * the option's range. */
+static int opt_number(const struct num_opt *o, const char *v,
+		      unsigned long *out)
+{
+	if (parse_number(v, o->base, out, o->max) || *out < o->min) {
 		(void)fprintf(stderr, "dt-gen: invalid value for '%s'%s\n",
-			      name, range);
+			      o->name, o->range);
 		return -1;
 	}
 	return 0;
 }
 
+/* The base MMIO address: hexadecimal, with or without 0x (strtoul in base
+ * 16 takes either), as the help says; base 0 read "40010000" as decimal
+ * and "010000" as octal (K5-2). A partition is granted whole 4 KiB pages
+ * (KDAL's demand report counts them), so the base must start one. */
+static int opt_base(const char *v, unsigned long *out)
+{
+	if (opt_number(&base_opt, v, out))
+		return -1;
+	if (*out & 0xFFFUL) {
+		(void)fprintf(stderr,
+			      "dt-gen: --base-addr 0x%lx is not 4 KiB aligned\n",
+			      *out);
+		return -1;
+	}
+	return 0;
+}
+
+/* One option with its value v: 0, -1 with a message for a bad value. */
+static int set_option(struct dtgen_opts *o, int which, const char *v)
+{
+	unsigned long n;
+
+	switch (which) {
+	case 0:
+		o->outdir = v;
+		return 0;
+	case 1:
+		return opt_base(v, &o->base_addr);
+	case 2:
+		if (opt_number(&irq_opt, v, &n))
+			return -1;
+		o->irq = (int)n;
+		return 0;
+	default:
+		if (opt_number(&cells_opt, v, &n))
+			return -1;
+		o->irq_cells = (int)n;
+		return 0;
+	}
+}
+
+/* The options that take a value, in set_option's order. */
+static const char *const value_opts[] = { "-o", "--base-addr", "--irq",
+					  "--interrupt-cells" };
+
+/* Which of value_opts arg names, as "--name", "--name=value" (*inline_v
+ * set) or "-o"; -1 for any other option. */
+static int option_index(const char *arg, const char **inline_v)
+{
+	const char *eq = strncmp(arg, "--", 2) == 0 ? strchr(arg, '=') : NULL;
+	size_t len = eq ? (size_t)(eq - arg) : strlen(arg);
+
+	*inline_v = eq ? eq + 1 : NULL;
+	for (size_t i = 0; i < sizeof(value_opts) / sizeof(value_opts[0]); i++) {
+		if (strlen(value_opts[i]) == len &&
+		    strncmp(arg, value_opts[i], len) == 0)
+			return (int)i;
+	}
+	return -1;
+}
+
 /* The options into *o: 0 to go on, 1 after the help, -1 on an error.
- * argv[0] is the subcommand's name ("dt-gen"), not an input. */
+ * argv[0] is the subcommand's name ("dt-gen"), not an input. An option it
+ * does not know, -x or --x=y included, is an error: they used to be
+ * dropped without a word (K5-2). */
 static int parse_args(int argc, char *const argv[], struct dtgen_opts *o)
 {
 	int argi = 1;
-	unsigned long n;
 
 	while (argi < argc) {
 		const char *arg = argv[argi++];
+		const char *v;
+		int which;
 
 		if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
 			dtgen_help();
 			return 1;
-		} else if (strcmp(arg, "-o") == 0) {
-			if (argi >= argc) {
-				fprintf(stderr,
-					"dt-gen: missing value for '-o'\n");
+		}
+		if (arg[0] != '-') {
+			if (o->input) {
+				(void)fprintf(stderr,
+					      "dt-gen: more than one input ('%s', '%s')\n",
+					      o->input, arg);
 				return -1;
 			}
-			o->outdir = argv[argi++];
-		} else if (strcmp(arg, "--base-addr") == 0) {
-			if (opt_number(argc, argv, &argi, arg, 0, 0, ULONG_MAX,
-				       "", &o->base_addr))
-				return -1;
-		} else if (strcmp(arg, "--irq") == 0) {
-			/* the overlay writes <0 SPI flags>: SPIs are INTIDs 32
-			 * to 1019, so the SPI number is 0 to 987 (KD-12) */
-			if (opt_number(argc, argv, &argi, arg, 10, 0, 987,
-				       " (SPI number, 0 to 987)", &n))
-				return -1;
-			o->irq = (int)n;
-		} else if (strcmp(arg, "--interrupt-cells") == 0) {
-			if (opt_number(argc, argv, &argi, arg, 10, 3, 4,
-				       " (3 or 4)", &n))
-				return -1;
-			o->irq_cells = (int)n;
-		} else if (arg[0] != '-') {
 			o->input = arg;
+			continue;
 		}
+		which = option_index(arg, &v);
+		if (which < 0) {
+			(void)fprintf(stderr, "dt-gen: unknown option '%s'\n",
+				      arg);
+			return -1;
+		}
+		if (!v && argi >= argc) {
+			(void)fprintf(stderr, "dt-gen: missing value for '%s'\n",
+				      arg);
+			return -1;
+		}
+		if (!v)
+			v = argv[argi++];
+		if (set_option(o, which, v))
+			return -1;
 	}
 
 	return 0;
@@ -422,7 +537,7 @@ int kdality_dtgen(int argc, char *const argv[])
 	char resolved_outdir[PATH_MAX];
 	char path[PATH_MAX];
 	kdal_arena_t *arena = NULL;
-	const kdal_file_node_t *file;
+	kdal_file_node_t *file;
 	const kdal_device_node_t *dev;
 	int ret = parse_args(argc, argv, &o);
 
@@ -455,6 +570,14 @@ int kdality_dtgen(int argc, char *const argv[])
 	file = kdal_parse_file("dt-gen", resolved_input, &arena);
 	if (!file)
 		return 1;
+	/* duplicate registers, bad bitfield ranges: sema reports them, and
+	 * the overlay of such a header is refused (K5-4) */
+	if (kdal_sema(file, resolved_input) < 0) {
+		(void)fprintf(stderr, "dt-gen: '%s' has semantic errors\n",
+			      resolved_input);
+		kdal_arena_free(arena);
+		return 1;
+	}
 	dev = (const kdal_device_node_t *)file->device;
 	if (!dev)
 		(void)fprintf(stderr,
