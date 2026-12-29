@@ -17,6 +17,10 @@
  *   W007  Unused register (declared in .kdh but never accessed)
  *   W008  Missing power handler (no power management)
  *   W009  Magic number in reg_write (use named constants)
+ *
+ * Errors: E001 a file that does not parse, E002 an import not found, E003
+ * the semantic analysis' errors (duplicate names, bitfield ranges), E004
+ * more registers than lint keeps.
  */
 
 #include <ctype.h>
@@ -32,7 +36,9 @@
 #include "paths.h"
 
 #define NAME_LEN 64
-#define MAX_REGS 32
+/* registers kept for W003, W004 and W007: as many as sema's symbol table
+ * holds; more is an E004, not a silent stop at 32 (K5-4) */
+#define MAX_REGS 256
 #define MAX_WARNS 128
 
 /* ── Warning infrastructure ──────────────────────────────────────── */
@@ -102,8 +108,13 @@ static int lint_kdh(struct lint_ctx *ctx, const char *path)
 	if (dev->registers) {
 		for (const kdal_ast_t *r = dev->registers->child; r;
 		     r = r->next) {
-			if (ctx->nregs >= MAX_REGS)
+			if (ctx->nregs >= MAX_REGS) {
+				emit_warning(ctx, r->line, "E004",
+					     "more than %d registers: the rest "
+					     "are not checked",
+					     MAX_REGS);
 				break;
+			}
 			const kdal_reg_decl_node_t *reg =
 				(const kdal_reg_decl_node_t *)r;
 			strncpy(ctx->regs[ctx->nregs], reg->name, NAME_LEN - 1);
@@ -122,8 +133,14 @@ static int lint_kdh(struct lint_ctx *ctx, const char *path)
 		}
 	}
 
-	/* Run semantic analysis for structural checks */
-	kdal_sema(file, path);
+	/* Semantic analysis: its errors (printed with their lines) fail the
+	 * lint; they used to be dropped, so a duplicate register gave "OK"
+	 * and exit 0 (K5-4) */
+	int errors = kdal_sema(file, path);
+
+	if (errors < 0)
+		emit_warning(ctx, file->device->line, "E003",
+			     "%d semantic error(s) in '%s'", -errors, path);
 
 	kdal_arena_free(arena);
 	return 0;
@@ -439,7 +456,13 @@ static void lint_help(void)
 			"  W006  Missing use statement\n"
 			"  W007  Unused register\n"
 			"  W008  Missing power handler (--strict)\n"
-			"  W009  Magic number in reg_write (--strict)\n");
+			"  W009  Magic number in reg_write (--strict)\n\n"
+			"Errors:\n"
+			"  E001  File does not parse\n"
+			"  E002  Import not found\n"
+			"  E003  Semantic errors (duplicate names, bitfield ranges)\n"
+			"  E004  More registers than lint checks\n\n"
+			"Exit status 1 when anything is reported.\n");
 }
 
 int kdality_lint(int argc, char *const argv[])

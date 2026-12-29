@@ -178,6 +178,38 @@ if [ -x "$KDALITY" ]; then
 	fi
 	rm -rf "$_long"
 
+	# K5-4 (docs/a5-kdal-tools-20261229.md): the semantic analysis' errors
+	# fail the lint; a duplicate register gave "OK (0 warnings)", exit 0
+	_dup="$(mktemp -d)"
+	if "$KDALITY" lint "$E2E_ROOT/tests/lint/duplicate-reg.kdh" >"$_dup/out" 2>&1; then
+		e2e_fail "kdality lint: a duplicate register exits 0: $(head -3 "$_dup/out")"
+	elif grep -q "E003: 2 semantic error(s)" "$_dup/out" &&
+		grep -q "duplicate register name 'CTRL'" "$_dup/out"; then
+		e2e_pass "kdality lint: a duplicate register is E003, exit 1"
+	else
+		e2e_fail "kdality lint: a duplicate register: $(head -3 "$_dup/out")"
+	fi
+	# K5-4: W003 on the 40th register of a header (lint kept 32)
+	{
+		echo 'device class Many {'
+		echo '    registers {'
+		_i=0
+		while [ "$_i" -lt 40 ]; do
+			printf '        R%d : u32 @ 0x%x ro;\n' "$_i" $((_i * 4))
+			_i=$((_i + 1))
+		done
+		echo '    }'
+		echo '}'
+	} >"$_dup/many.kdh"
+	printf 'import "many.kdh" as DEV;\ndriver D for DEV.Many {\n    probe { write(DEV.R39, 1); }\n    remove { }\n}\n' >"$_dup/many.kdc"
+	"$KDALITY" lint "$_dup/many.kdc" >"$_dup/many.out" 2>&1 || true
+	if grep -q "W003: write to read-only register 'R39'" "$_dup/many.out"; then
+		e2e_pass "kdality lint: W003 on a header's 40th register"
+	else
+		e2e_fail "kdality lint: no W003 on the 40th register: $(grep -v W007 "$_dup/many.out" | head -3)"
+	fi
+	rm -rf "$_dup"
+
 	# A3-K6 (docs/a3-minors-20261221.md, M4): 64-bit literals keep their
 	# bits; a prefix without digits and a value past 64 bits are errors
 	_num="$(mktemp -d)"

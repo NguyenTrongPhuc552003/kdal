@@ -1,0 +1,10 @@
+// two-devices.kdh - a second device after the first: an error, not left
+// out (K5-3, scripts/ci/dtgen-check.sh)
+device first {
+    compatible "acme,first";
+    register_map { CTRL 0x00 rw; }
+}
+device second {
+    compatible "acme,second";
+    register_map { CTRL 0x2000 rw; }
+}

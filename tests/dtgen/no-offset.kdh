@@ -1,0 +1,9 @@
+// no-offset.kdh - a register without an offset: dt-gen refuses it, as it
+// cannot place it in the overlay's reg range (K5-3, scripts/ci/dtgen-check.sh)
+device nooff {
+    compatible "acme,nooff";
+    register_map {
+        CTRL 0x00 rw;
+        DATA rw;
+    }
+}

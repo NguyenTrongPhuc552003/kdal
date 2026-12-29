@@ -1016,6 +1016,37 @@ static kdal_ast_t *parse_config_field_decl(parser_t *p)
 	return &cf->base;
 }
 
+/*
+ * A register block's token that is no register name: an error (K5-3,
+ * docs/a5-kdal-tools-20261229.md; it was skipped, so a register named with
+ * a keyword such as config, level, on or read vanished), then the
+ * declaration is skipped to its ';' at the same brace depth, or to the
+ * block's '}'.
+ */
+static void p_bad_register(parser_t *p)
+{
+	const kdal_token_t *t = p_cur(p);
+	int depth = 0;
+
+	kdal_error(p->filename, t->line, t->col,
+		   "expected a register name, got '%.*s'%s", (int)t->len,
+		   t->src, tok_is_keyword(t->type) ? " (a keyword)" : "");
+	p->had_error = 1;
+	while (p_cur(p)->type != TOK_EOF) {
+		kdal_tok_t ty = p_cur(p)->type;
+
+		if (depth == 0 && ty == TOK_RBRACE)
+			return;
+		p_advance(p);
+		if (ty == TOK_LBRACE)
+			depth++;
+		else if (ty == TOK_RBRACE)
+			depth--;
+		else if (depth == 0 && ty == TOK_SEMICOLON)
+			return;
+	}
+}
+
 /* Parse the body of a device class declaration */
 static void parse_device_class_body(parser_t *p, kdal_device_node_t *dev)
 {
@@ -1039,6 +1070,7 @@ static void parse_device_class_body(parser_t *p, kdal_device_node_t *dev)
 		} else if (p_cur(p)->type == TOK_KW_REGISTERS ||
 			   p_is_ident(p, "register_map")) {
 			int simplified = p_is_ident(p, "register_map");
+			const kdal_token_t *kw = p_cur(p);
 			p_advance(p);
 			int bl = p_cur(p)->line, bc = p_cur(p)->col;
 			p_expect(p, TOK_LBRACE);
@@ -1051,10 +1083,19 @@ static void parse_device_class_body(parser_t *p, kdal_device_node_t *dev)
 						p, simplified);
 					kdal_ast_add_child(block, r);
 				} else {
-					p_advance(p);
+					p_bad_register(p);
 				}
 			}
 			p_expect(p, TOK_RBRACE);
+			/* a second block replaced the first (K5-3) */
+			if (dev->registers) {
+				kdal_error(p->filename, kw->line, kw->col,
+					   "a second register block ('%.*s'); "
+					   "the first is at line %d",
+					   (int)kw->len, kw->src,
+					   dev->registers->line);
+				p->had_error = 1;
+			}
 			dev->registers = block;
 
 		} else if (p_cur(p)->type == TOK_KW_SIGNALS) {
@@ -1363,6 +1404,18 @@ kdal_file_node_t *kdal_parse(kdal_arena_t *arena, const kdal_token_t *tokens,
 		}
 		p_expect(&p, TOK_RBRACE);
 		file->driver = &drv->base;
+	}
+
+	/* one device or one driver per file: what follows it used to be
+	 * dropped without a word, a second device included (K5-3) */
+	if (p_cur(&p)->type != TOK_EOF) {
+		const kdal_token_t *t = p_cur(&p);
+
+		kdal_error(p.filename, t->line, t->col,
+			   "unexpected '%.*s': a file holds one device or one "
+			   "driver, after its imports",
+			   (int)t->len, t->src);
+		p.had_error = 1;
 	}
 
 	return p.had_error ? NULL : file;
