@@ -7,6 +7,16 @@
 # check_boot LOG JSON: every check of a boot, the same for the first boot
 # and each stress boot (A3-K9, docs/a3-minors-20261221.md); sets fail=1 on
 # any failure
+# suite_cases SUITE: the number of cases the suite has in tests/kunit, from
+# the source that names it (K5-6, docs/a5-kdal-20261229.md); empty when no
+# file or more than one does
+suite_cases() {
+	local f
+	f=$(grep -l "\.name = \"$1\"" "$ROOT"/tests/kunit/*.c 2>/dev/null || true)
+	[ -n "$f" ] && [ "$(echo "$f" | wc -l)" -eq 1 ] || return 0
+	grep -o 'KUNIT_CASE[A-Z_]*(' "$f" | wc -l | tr -d ' '
+}
+
 check_boot() {
 	log=$1
 	json=$2
@@ -21,9 +31,15 @@ check_boot() {
 			continue
 		fi
 		echo "$s: $totals"
+		# every case ran and passed: none failed, none skipped, as many as
+		# the suite's source has (K5-6: an all-skipped suite passed)
+		want=$(suite_cases "$s")
 		case "$totals" in
-		*"fail:0 "*) ;;
-		*) fail=1 ;;
+		"pass:$want fail:0 skip:0 total:$want") ;;
+		*)
+			echo "$s: FAIL (expected pass:${want:-?} fail:0 skip:0 total:${want:-?})"
+			fail=1
+			;;
 		esac
 	done
 	# the report's own lines, tagged (scripts/ci/demand-extract.py). The
@@ -78,6 +94,69 @@ assert r["pages-count"] == 0 and r["smmu-id"] == 1 and r["stream-ids"] == [5], r
 print(f"demand: E1 to E6 hold ({len(regs)} regions)")
 PY
 	then :; else echo "demand: FAIL ($json)"; fail=1; fi
+	# E7 to E9 (docs/a5-kdal-20261229.md): exactly these regions, and the
+	# out-of-range interrupts and two-cell IOMMU specifiers counted apart
+	if [ -f "$json" ] && python3 - "$json" <<'PY'
+import json, sys
+regs = json.load(open(sys.argv[1]))["device-regions"]
+# E7 (K5-6): the regions of the CI tree, by node and region number
+want = {("/" + n, 0) for n in (
+    "fw-cfg@9020000", "pl061@9030000", "pcie@10000000", "pl031@9010000", "pl011@9000000",
+    "pmu", "intc@8000000/v2m@8020000", "timer", "kdal-gpio@9030000", "kdal-iommu@c120000",
+    "kdal-iommu@c130000", "kdal-bus-a/dup@0", "kdal-bus-b/dup@0", "kdal-irqs@c190000",
+    "kdal-bus-a/a-name-longer-than-kdal-keeps@1000",
+    "kdal-iommu@c1a0000", "kdal-mcell@c1b0000")}
+want |= {("/virtio_mmio@a%06x" % (0x200 * i), 0) for i in range(32)}
+want |= {("/intc@8000000", i) for i in (0, 1)} | {("/flash@0", i) for i in (0, 1)}
+want |= {("/kdal-multi@c100000", i) for i in (0, 1, 2)}
+got = [(r.get("node", r["description"]), r.get("region", 0)) for r in regs]
+missing, extra = sorted(want - set(got)), sorted(set(got) - want)
+twice = sorted({g for g in got if got.count(g) > 1})
+if missing or extra or twice:
+    print(f"demand: FAIL (E7: {len(got)} regions, {len(want)} expected; missing {missing}, "
+          f"not expected {extra}, twice {twice})")
+    sys.exit(1)
+by = {(r.get("node"), r.get("region", 0)): r for r in regs}
+# E8 (K5-9): PPI 20 and SPI 990 are no GIC INTIDs, so they are counted in
+# other-interrupts; SPI 107 is INTID 139
+r = by[("/kdal-irqs@c190000", 0)]
+assert [i["id"] for i in r["interrupts"]] == [139] and r["other-interrupts"] == 2, r
+# E9 (K5-9): <0x9004 3 0xff> is a two-cell specifier, not StreamID 3
+r = by[("/kdal-mcell@c1b0000", 0)]
+assert r["smmu-node"] == "/kdal-iommu@c120000" and r["stream-ids"] == [7], r
+assert r["other-iommus"] == 1, r
+for n, base in (("a", "0xc160000"), ("b", "0xc170000")):
+    r = by[(f"/kdal-bus-{n}/dup@0", 0)]
+    assert r["base-address"] == base and r["pages-count"] == 1, r
+print(f"demand: E7 to E9 hold ({len(got)} regions, as expected)")
+PY
+	then :; else echo "demand: FAIL (E7 to E9, $json)"; fail=1; fi
+	# K5-1: /dev/kmsg kept its rate limit, so records of the report are lost
+	if grep -q "KDAL-CI: devkmsg ratelimited" "$log"; then
+		echo "demand: FAIL (devkmsg ratelimited: /dev/kmsg drops records)"
+		fail=1
+	fi
+	# K5-5, K5-10: KDAL's device list (debugfs "devices", as KDAL-DEV
+	# records) has the kdal,device nodes of enabled buses, each under its
+	# own name, and not the one under the disabled bus
+	devs=$(sed -n 's/.*KDAL-DEV| \([^ ]*\) .*/\1/p' "$log")
+	if ! grep -qx "kdal-gpio@9030000" <<<"$devs"; then
+		echo "devices: FAIL (no kdal-gpio@9030000 in the device list)"
+		fail=1
+	elif grep -q "c158000" <<<"$devs" || grep -q "kdal: DT device .*c158000" "$log"; then
+		echo "devices: FAIL (K5-5: the kdal,device under the disabled bus was probed)"
+		fail=1
+	elif ! grep -qx "kdal-bus-a/dup@0" <<<"$devs" || ! grep -qx "kdal-bus-b/dup@0" <<<"$devs" ||
+		grep -q "kdal: DT node .* register.* failed" "$log"; then
+		echo "devices: FAIL (K5-10: not both dup@0 nodes, each under its own name: $(grep dup <<<"$devs" | tr '\n' ' '))"
+		fail=1
+	elif ! grep -qxE "r-than-kdal-keeps@1000~[0-9a-f]{8}" <<<"$devs"; then
+		# 31 characters: the path's last 22, '~' and a hash of the path
+		echo "devices: FAIL (K5-10: the long path is not cut to its end and a hash: $(grep longer <<<"$devs"))"
+		fail=1
+	else
+		echo "devices: K5-5 and K5-10 hold ($(wc -l <<<"$devs" | tr -d ' ') devices)"
+	fi
 	grep -E "not ok [0-9]+ test_" "$log" || true
 	grep -E "Oops|BUG:|KDAL-CI:" "$log" || true
 	# /dev/kdal root only (KD-09, docs/open-findings-20261219.md, A1)
@@ -99,13 +178,22 @@ PY
 		echo "kernel: FAIL (Oops, BUG, call trace or panic in $log)"
 		fail=1
 	fi
-	# /dev/kdal comes up last, after every driver (A3-K3, M1)
+	# /dev/kdal comes up after every driver (A3-K3, M1), and debugfs after
+	# /dev/kdal, the last step that can fail (K5-8): a failed load must not
+	# leave files whose operations are in the freed module
 	gpu=$(grep -m1 -n "kdal: gpu driver registered" "$log" | cut -d: -f1 || true)
 	dev=$(grep -m1 -n "kdal: /dev/kdal registered" "$log" | cut -d: -f1 || true)
+	dbg=$(grep -m1 -n "kdal: debugfs mounted" "$log" | cut -d: -f1 || true)
 	if [ -n "$gpu" ] && [ -n "$dev" ] && [ "$dev" -gt "$gpu" ]; then
-		echo "init order: M1 holds (/dev/kdal registered last)"
+		echo "init order: M1 holds (/dev/kdal registered after the drivers)"
 	else
 		echo "init order: FAIL (gpu driver line ${gpu:-none}, /dev/kdal line ${dev:-none})"
+		fail=1
+	fi
+	if [ -n "$dev" ] && [ -n "$dbg" ] && [ "$dbg" -gt "$dev" ]; then
+		echo "init order: K5-8 holds (debugfs last)"
+	else
+		echo "init order: FAIL (K5-8: /dev/kdal line ${dev:-none}, debugfs line ${dbg:-none})"
 		fail=1
 	fi
 	# the module unloads, so its exit path runs under the same checks
