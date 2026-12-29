@@ -9,6 +9,7 @@
 #include <linux/string.h>
 
 #include <kdal/api/common.h>
+#include <kdal/core/internal.h>
 #include <kdal/core/kdal.h>
 
 static const struct kdal_demand gpio_demand = {
@@ -95,10 +96,62 @@ static void test_demand_dt_excludes(struct kunit *test)
 	KUNIT_EXPECT_NULL(test, strstr(out, "\"node\": \"/reserved-memory"));
 }
 
+#ifdef CONFIG_OF
+/* the GIC INTID of <type n flags> under gic: -1 for no INTID */
+static int intid(struct device_node *gic, u32 type, u32 n)
+{
+	struct of_phandle_args args = {
+		.np = gic, .args_count = 3, .args = { type, n, 4 },
+	};
+
+	return kdal_dt_gic_intid(&args);
+}
+
+/*
+ * Each interrupt type's last number and the one after it (K5-9,
+ * docs/a5-kdal-20261229.md): an out-of-range number is no INTID, so the
+ * report counts it in other-interrupts instead of naming another line.
+ */
+static void test_demand_gic_ranges(struct kunit *test)
+{
+	static const char *const gics[] = { "arm,gic-v3", "arm,gic-400",
+					    "arm,cortex-a15-gic" };
+	struct device_node *gic = NULL;
+	bool v3;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(gics) && !gic; i++)
+		gic = of_find_compatible_node(NULL, NULL, gics[i]);
+	if (!gic)
+		kunit_skip(test, "no Arm GIC in the device tree");
+	v3 = of_device_is_compatible(gic, "arm,gic-v3");
+
+	KUNIT_EXPECT_EQ(test, intid(gic, 0, 0), 32);
+	KUNIT_EXPECT_EQ(test, intid(gic, 0, 987), 1019);
+	KUNIT_EXPECT_EQ(test, intid(gic, 0, 988), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 0, 990), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 0, U32_MAX), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 1, 15), 31);
+	KUNIT_EXPECT_EQ(test, intid(gic, 1, 16), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 1, 20), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 2, 1023), v3 ? 5119 : -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 2, 1024), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 3, 63), v3 ? 1119 : -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 3, 64), -1);
+	KUNIT_EXPECT_EQ(test, intid(gic, 4, 0), -1);
+	/* a parent that is no GIC */
+	KUNIT_EXPECT_EQ(test, intid(NULL, 0, 7), -1);
+	of_node_put(gic);
+}
+#endif
+
 static struct kunit_case kdal_demand_cases[] = {
 	KUNIT_CASE(test_demand_regions),
 	KUNIT_CASE(test_demand_small_buffer),
 	KUNIT_CASE(test_demand_dt_excludes),
+#ifdef CONFIG_OF
+	KUNIT_CASE(test_demand_gic_ranges),
+#endif
 	{}
 };
 
