@@ -13,8 +13,11 @@
 #include <linux/compiler_types.h>
 #include <linux/types.h>
 
+struct device_node;
 struct kdal_accel_ops;
 struct kdal_device;
+struct of_phandle_args;
+struct resource;
 struct virtqueue;
 
 /* ── backends: start-up and shut-down (called by src/core/kdal.c) ── */
@@ -41,6 +44,15 @@ int kdal_generic_platdev_init(void);
 void kdal_generic_platdev_exit(void);
 int kdal_devicetree_scan(void);
 void kdal_devicetree_cleanup(void);
+
+/*
+ * ── device tree tests shared by the demand report and the scan ────
+ * (src/core/demand.c; CONFIG_OF only, docs/a5-kdal-20261229.md, K5-5)
+ */
+
+bool kdal_dt_node_enabled(struct device_node *np);
+bool kdal_dt_mmio(struct device_node *np, int i, struct resource *res);
+int kdal_dt_gic_intid(const struct of_phandle_args *args);
 
 /* ── QEMU backend helpers ────────────────────────────────────────── */
 

@@ -9,7 +9,11 @@
  * - the demand of every registered device that declares one;
  * - the demand of every enabled device-tree node: each "reg" entry the
  *   kernel can translate, every interrupt whose parent is an Arm GIC and
- *   every "iommus" StreamID (docs/open-findings-20261217.md).
+ *   every "iommus" StreamID (docs/open-findings-20261217.md). An
+ *   interrupt with another parent, an unknown type or a number out of its
+ *   type's range is counted in "other-interrupts", and an "iommus"
+ *   specifier of more than one cell in "other-iommus" (K5-9,
+ *   docs/a5-kdal-20261229.md): neither is a GIC INTID or a StreamID.
  *
  * debugfs exposes it as /sys/kernel/debug/kdal/demand; a host tool
  * compares it with the hypervisor's grant written in the same vocabulary.
@@ -25,6 +29,7 @@
 #endif
 
 #include <kdal/core/kdal.h>
+#include <kdal/core/internal.h>
 
 struct demand_ctx {
 	char *buf;
@@ -99,18 +104,46 @@ static bool dt_is_gic(const struct device_node *np)
 
 /*
  * The GIC INTID of one parsed interrupt, or -1 when its parent is not an
- * Arm GIC or its type is unknown. GIC bindings: type 0 SPI (INTID 32 + n),
- * 1 PPI (16 + n), 2 extended SPI (4096 + n), 3 extended PPI (1056 + n).
+ * Arm GIC, its type is unknown or its number is out of the type's range.
+ * GIC bindings: type 0 SPI n (INTID 32 + n, n 0 to 987), 1 PPI (16 + n, n
+ * 0 to 15) and, on GICv3 only, 2 extended SPI (4096 + n, n 0 to 1023) and
+ * 3 extended PPI (1056 + n, n 0 to 63). The number was added unchecked, so
+ * PPI 20 read as SPI INTID 36 and SPI 990 as INTID 1022 (K5-9).
  */
-static int dt_gic_intid(const struct of_phandle_args *args)
+int kdal_dt_gic_intid(const struct of_phandle_args *args)
 {
-	static const unsigned int base[] = { 32, 16, 4096, 1056 };
+	static const struct {
+		u32 base, count;
+	} type[] = { { 32, 988 }, { 16, 16 }, { 4096, 1024 }, { 1056, 64 } };
+	u32 t, n;
 
 	if (!args->np || args->args_count < 2 || !dt_is_gic(args->np))
 		return -1;
-	if (args->args[0] >= ARRAY_SIZE(base))
+	t = args->args[0];
+	n = args->args[1];
+	if (t >= ARRAY_SIZE(type) || n >= type[t].count)
 		return -1;
-	return base[args->args[0]] + args->args[1];
+	if (t >= 2 && !of_device_is_compatible(args->np, "arm,gic-v3"))
+		return -1;
+	return type[t].base + n;
+}
+
+/*
+ * true when np and every ancestor are enabled (no status, or "okay"):
+ * the demand report and the "kdal,device" scan use the same test, so a
+ * node under a disabled bus is neither reported nor mapped (K5-5).
+ */
+bool kdal_dt_node_enabled(struct device_node *np)
+{
+	struct device_node *p;
+
+	for (p = of_node_get(np); p; p = of_get_next_parent(p)) {
+		if (!of_device_is_available(p)) {
+			of_node_put(p);
+			return false;
+		}
+	}
+	return true;
 }
 
 /*
@@ -121,13 +154,13 @@ static bool dt_node_wanted(struct device_node *np)
 {
 	struct device_node *p;
 
-	if (of_node_is_root(np) || of_node_is_type(np, "memory"))
+	if (of_node_is_root(np) || of_node_is_type(np, "memory") ||
+	    !kdal_dt_node_enabled(np))
 		return false;
 	for (p = of_node_get(np); p; p = of_get_next_parent(p)) {
-		if (!of_device_is_available(p) ||
-		    (p->parent && of_node_is_root(p->parent) &&
-		     (of_node_name_eq(p, "cpus") ||
-		      of_node_name_eq(p, "reserved-memory")))) {
+		if (p->parent && of_node_is_root(p->parent) &&
+		    (of_node_name_eq(p, "cpus") ||
+		     of_node_name_eq(p, "reserved-memory"))) {
 			of_node_put(p);
 			return false;
 		}
@@ -164,7 +197,7 @@ static void dt_put_streams(struct demand_ctx *c, struct device_node *np,
 	for (i = 0; i < n_iommus; i++) {
 		if (of_parse_phandle_with_args(np, "iommus", "#iommu-cells", i, &args))
 			continue;
-		if (args.np == smmu && args.args_count >= 1) {
+		if (args.np == smmu && args.args_count == 1) {
 			put(c, "%s%u", first ? "" : ", ", args.args[0]);
 			first = false;
 		}
@@ -182,20 +215,37 @@ static void dt_put_head(struct demand_ctx *c, struct device_node *np, int region
 	c->count++;
 }
 
-/* The IOMMU of iommus entry i (a reference), or NULL */
+/*
+ * The IOMMU of iommus entry i (a reference) when the entry is one cell, a
+ * StreamID; NULL for none or more cells (with #iommu-cells = <2>, the
+ * second cell is not a StreamID: a mask on Arm's SMMUv2, for one), which
+ * dt_count() counts in other-iommus (K5-9).
+ */
 static struct device_node *dt_iommu(struct device_node *np, int i)
 {
 	struct of_phandle_args args;
 
 	if (of_parse_phandle_with_args(np, "iommus", "#iommu-cells", i, &args))
 		return NULL;
+	if (args.args_count != 1) {
+		of_node_put(args.np);
+		return NULL;
+	}
 	return args.np;
 }
 
-/* reg entry i as a CPU-physical MMIO range; false for I/O space or none */
-static bool dt_reg(struct device_node *np, int i, struct resource *res)
+/*
+ * reg entry i as a CPU-physical MMIO range; false for I/O space or none.
+ * The "kdal,device" scan maps only what this accepts (K5-5).
+ */
+bool kdal_dt_mmio(struct device_node *np, int i, struct resource *res)
 {
 	return !of_address_to_resource(np, i, res) && (res->flags & IORESOURCE_MEM);
+}
+
+static bool dt_reg(struct device_node *np, int i, struct resource *res)
+{
+	return kdal_dt_mmio(np, i, res);
 }
 
 /* What one node asks for, counted before anything is written. */
@@ -203,8 +253,10 @@ struct dt_counts {
 	int nreg;	/* reg entries */
 	int reg0;	/* the first one that is MMIO, or -1 */
 	int nirq;	/* interrupts with a GIC parent */
-	int other;	/* interrupts with another parent */
+	int other;	/* interrupts with another parent, type or range */
 	int n_iommus;	/* iommus entries */
+	int iommu0;	/* the first one-cell entry, or -1 */
+	int other_iommus;	/* entries of more than one cell */
 };
 
 static void dt_count(struct device_node *np, struct dt_counts *n)
@@ -213,7 +265,7 @@ static void dt_count(struct device_node *np, struct dt_counts *n)
 	struct resource res;
 	int i;
 
-	*n = (struct dt_counts){ .reg0 = -1 };
+	*n = (struct dt_counts){ .reg0 = -1, .iommu0 = -1 };
 	while (n->nreg < DT_MAX_ENTRIES && of_get_address(np, n->nreg, NULL, NULL))
 		n->nreg++;
 	for (i = 0; i < n->nreg && n->reg0 < 0; i++)
@@ -221,7 +273,7 @@ static void dt_count(struct device_node *np, struct dt_counts *n)
 			n->reg0 = i;
 	/* a GIC's own interrupts (maintenance) belong to EL2, never a partition */
 	for (i = 0; !dt_is_gic(np) && i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
-		if (dt_gic_intid(&args) >= 0)
+		if (kdal_dt_gic_intid(&args) >= 0)
 			n->nirq++;
 		else
 			n->other++;
@@ -229,6 +281,17 @@ static void dt_count(struct device_node *np, struct dt_counts *n)
 	}
 	n->n_iommus = clamp(of_count_phandle_with_args(np, "iommus", "#iommu-cells"),
 			    0, DT_MAX_ENTRIES);
+	for (i = 0; i < n->n_iommus; i++) {
+		if (of_parse_phandle_with_args(np, "iommus", "#iommu-cells", i, &args))
+			continue;
+		of_node_put(args.np);
+		if (args.args_count != 1) {
+			n->other_iommus++;
+			continue;
+		}
+		if (n->iommu0 < 0)
+			n->iommu0 = i;
+	}
 }
 
 /* ", \"interrupts\": [...]": the node's GIC INTIDs, in order */
@@ -240,7 +303,7 @@ static void dt_put_irqs(struct demand_ctx *c, struct device_node *np)
 
 	put(c, ", \"interrupts\": [");
 	for (i = 0; i < DT_MAX_ENTRIES && !of_irq_parse_one(np, i, &args); i++) {
-		intid = dt_gic_intid(&args);
+		intid = kdal_dt_gic_intid(&args);
 		of_node_put(args.np);
 		if (intid < 0)
 			continue;
@@ -289,7 +352,8 @@ static void dt_put_more_smmus(struct demand_ctx *c, struct device_node *np,
 	struct device_node *s;
 	int i;
 
-	for (i = 1; i < n->n_iommus; i++) {
+	/* entries before iommu0 have no one-cell SMMU, so never match */
+	for (i = n->iommu0 + 1; n->iommu0 >= 0 && i < n->n_iommus; i++) {
 		s = dt_iommu(np, i);
 		if (!s)
 			continue;
@@ -311,7 +375,8 @@ static void dt_node(struct demand_ctx *c, struct device_node *np)
 	int region;
 
 	dt_count(np, &n);
-	if (n.reg0 < 0 && !n.nirq && !n.n_iommus)
+	/* an interrupt counted in other-interrupts is still asked for */
+	if (n.reg0 < 0 && !n.nirq && !n.other && !n.n_iommus)
 		return;
 
 	/* region 0: the first MMIO range, the interrupts, the first SMMU's streams */
@@ -325,9 +390,11 @@ static void dt_node(struct demand_ctx *c, struct device_node *np)
 		dt_put_irqs(c, np);
 	if (n.other)
 		put(c, ", \"other-interrupts\": %d", n.other);
-	smmu0 = n.n_iommus ? dt_iommu(np, 0) : NULL;
+	smmu0 = n.iommu0 >= 0 ? dt_iommu(np, n.iommu0) : NULL;
 	if (smmu0)
 		dt_put_streams(c, np, smmu0, n.n_iommus);
+	if (n.other_iommus)
+		put(c, ", \"other-iommus\": %d", n.other_iommus);
 	put(c, "}");
 	of_node_put(smmu0);
 

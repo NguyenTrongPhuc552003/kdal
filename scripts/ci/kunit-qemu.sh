@@ -16,7 +16,12 @@
 # resource demand KDAL reports for every enabled node (debugfs "demand",
 # FF-A vocabulary; docs/open-findings-20261217.md, E1 to E8). A
 # "kdal,soc-glue" node names a clock no driver provides, so the SoC glue
-# meets -EPROBE_DEFER at load (A3-K4, docs/a3-minors-20261221.md).
+# meets -EPROBE_DEFER at load (A3-K4, docs/a3-minors-20261221.md). The
+# nodes after it are the cases of docs/a5-kdal-20261229.md: a kdal,device
+# under a disabled bus (K5-5), two kdal,device nodes named dup@0 on two
+# buses and one whose path is too long for a device name (K5-10), a PPI and an SPI out of range (K5-9) and a two-cell IOMMU
+# specifier (K5-9). A second boot without printk.devkmsg=on gets the same
+# checks (K5-1).
 # Exit 0 only if every expected suite ran and no case failed.
 set -euo pipefail
 
@@ -109,17 +114,76 @@ node = f"""
 			compatible = "kdal,test";
 			reg = <0x00 0xc150000 0x00 0x1000>;
 		};
+
+		dev@c158000 {
+			compatible = "kdal,device";
+			reg = <0x00 0xc158000 0x00 0x1000>;
+		};
+	};
+
+	kdal-bus-a {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x00 0xc160000 0x2000>;
+
+		dup@0 {
+			compatible = "kdal,device";
+			reg = <0x0 0x1000>;
+		};
+
+		a-name-longer-than-kdal-keeps@1000 {
+			compatible = "kdal,device";
+			reg = <0x1000 0x1000>;
+		};
+	};
+
+	kdal-bus-b {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x00 0xc170000 0x1000>;
+
+		dup@0 {
+			compatible = "kdal,device";
+			reg = <0x0 0x1000>;
+		};
+	};
+
+	kdal-irqs@c190000 {
+		compatible = "kdal,test";
+		reg = <0x00 0xc190000 0x00 0x1000>;
+		interrupts = <0x01 20 0x04>, <0x00 990 0x04>, <0x00 107 0x04>;
+	};
+
+	kdal-iommu@c1a0000 {
+		compatible = "kdal,test-iommu";
+		reg = <0x00 0xc1a0000 0x00 0x1000>;
+		#iommu-cells = <2>;
+		phandle = <0x9004>;
+	};
+
+	kdal-mcell@c1b0000 {
+		compatible = "kdal,test";
+		reg = <0x00 0xc1b0000 0x00 0x1000>;
+		iommus = <0x9004 3 0xff>, <0x9001 7>;
 	};
 """
 open(p, "w").write(s[:-2] + node + "};\n")
 PY
 dtc -q -I dts -O dtb -o "$OUT/kdal.dtb" "$OUT/virt.dts"
 
+# boot NAME [APPEND]: one boot, its console in $OUT/NAME.log
+APPEND="console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on"
+boot() {
+	timeout "$QEMU_TIMEOUT" qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
+		-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
+		-append "${2:-$APPEND}" >"$OUT/$1.raw" 2>&1 || true
+	tr -d '\r' <"$OUT/$1.raw" >"$OUT/$1.log"
+}
+
 echo "== boot in QEMU"
-timeout "$QEMU_TIMEOUT" qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
-	-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
-	-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/console.raw" 2>&1 || true
-tr -d '\r' <"$OUT/console.raw" >"$OUT/console.log"
+boot console
 
 # check_boot LOG JSON: scripts/ci/kunit-checks.sh
 # shellcheck source=scripts/ci/kunit-checks.sh
@@ -140,6 +204,20 @@ if [ "$fail" -ne 0 ]; then
 fi
 echo "KUnit: PASS"
 
+# K5-1 (docs/a5-kdal-20261229.md): without printk.devkmsg=on, as HAVEN
+# boots partition A, /dev/kmsg keeps 10 records per 5 s of each open file
+# and drops the rest; the init program turns the limit off itself, so this
+# boot must pass every check too
+echo "== a boot without printk.devkmsg=on"
+boot ratelimit "console=ttyAMA0 panic=-1 rdinit=/init"
+fail=0
+check_boot "$OUT/ratelimit.log" "$OUT/ratelimit.json"
+if [ "$fail" -ne 0 ]; then
+	echo "KUnit: FAIL without printk.devkmsg=on (log: $OUT/ratelimit.log)"
+	exit 1
+fi
+echo "KUnit: PASS without printk.devkmsg=on"
+
 # Stress (docs/open-findings-20261121.md, row O6): KDAL_KUNIT_BOOTS more
 # boots of the same build; each gets every check of the first boot
 # (A3-K9).
@@ -147,10 +225,7 @@ boots=${KDAL_KUNIT_BOOTS:-0}
 if [ "$boots" -gt 0 ]; then
 	bad=0
 	for i in $(seq 1 "$boots"); do
-		timeout "$QEMU_TIMEOUT" qemu-system-aarch64 "${QEMU_MACHINE[@]}" -dtb "$OUT/kdal.dtb" \
-			-kernel "$IMAGE" -initrd "$OUT/initramfs.cpio" \
-			-append "console=ttyAMA0 panic=-1 rdinit=/init printk.devkmsg=on" >"$OUT/stress.raw" 2>&1 || true
-		tr -d '\r' <"$OUT/stress.raw" >"$OUT/stress.log"
+		boot stress
 		fail=0
 		check_boot "$OUT/stress.log" "$OUT/stress.json" >"$OUT/stress-check.log"
 		if [ "$fail" -ne 0 ]; then

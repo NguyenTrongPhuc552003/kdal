@@ -2,9 +2,9 @@
 /*
  * KDAL core lifecycle, driver attachment, and subsystem orchestration.
  *
- * This file is the bootstrapping centre of KDAL.  It initialises the
- * debugfs diagnostic tree, brings up backends and their dependent
- * drivers, and registers the char-device control surface last.
+ * This file is the bootstrapping centre of KDAL.  It brings up backends
+ * and their dependent drivers, then the char-device control surface and
+ * last the debugfs diagnostic tree.
  */
 
 #include <linux/errno.h>
@@ -57,18 +57,13 @@ int kdal_core_init(void)
 {
 	int ret;
 
-	/* 1. debugfs (/sys/kernel/debug/kdal) */
-	ret = kdal_debugfs_init();
+	/* 1. backends */
+	ret = kdal_qemu_backend_init();
 	if (ret)
 		return ret;
 
-	/* 2. backends */
-	ret = kdal_qemu_backend_init();
-	if (ret)
-		goto err_debugfs;
-
 	/*
-	 * 2b. generic platform backend: SoC glue, then devices described in
+	 * 1b. generic platform backend: SoC glue, then devices described in
 	 * the device tree ("kdal,device" nodes). Before the KDAL audit (K15)
 	 * none of this was called, so DT devices never appeared.
 	 */
@@ -82,7 +77,7 @@ int kdal_core_init(void)
 	if (ret)
 		goto err_platdev;
 
-	/* 3. drivers – order does not matter; each driver discovers its
+	/* 2. drivers: order does not matter; each driver discovers its
 	 *    backend via kdal_find_backend(). */
 	ret = kdal_uart_driver_init();
 	if (ret)
@@ -101,16 +96,30 @@ int kdal_core_init(void)
 		goto err_spi;
 
 	/*
-	 * 4. chardev (/dev/kdal) last: once registered, userspace can open
-	 * it, and a module whose init fails is freed even with a file open
-	 * (A3-K3, docs/a3-minors-20261221.md).
+	 * 3. chardev (/dev/kdal) after every step that can fail but the
+	 * last: once registered, userspace can open it, and a module whose
+	 * init fails is freed even with a file open (A3-K3,
+	 * docs/a3-minors-20261221.md).
 	 */
 	ret = kdal_chardev_init();
 	if (ret)
 		goto err_gpu;
 
+	/*
+	 * 4. debugfs (/sys/kernel/debug/kdal) last, for the same reason: its
+	 * files' operations are in this module, and it was created first, so
+	 * a failed step after it left them open on freed memory (K5-8,
+	 * docs/a5-kdal-20261229.md). It does not fail (no debugfs is a
+	 * warning), so the chardev stays the last step that can.
+	 */
+	ret = kdal_debugfs_init();
+	if (ret)
+		goto err_chardev;
+
 	return 0;
 
+err_chardev:
+	kdal_chardev_exit();
 err_gpu:
 	kdal_gpu_driver_exit();
 err_spi:
@@ -127,14 +136,13 @@ err_glue:
 	kdal_soc_glue_exit();
 err_qemu:
 	kdal_qemu_backend_exit();
-err_debugfs:
-	kdal_debugfs_exit();
 	return ret;
 }
 
 void kdal_core_exit(void)
 {
-	/* the reverse of kdal_core_init: /dev/kdal goes first */
+	/* the reverse of kdal_core_init: debugfs, then /dev/kdal */
+	kdal_debugfs_exit();
 	kdal_chardev_exit();
 	kdal_gpu_driver_exit();
 	kdal_spi_driver_exit();
@@ -144,6 +152,5 @@ void kdal_core_exit(void)
 	kdal_generic_platdev_exit();
 	kdal_soc_glue_exit();
 	kdal_qemu_backend_exit();
-	kdal_debugfs_exit();
 	kdal_event_shutdown();
 }
